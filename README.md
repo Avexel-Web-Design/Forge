@@ -1,3 +1,5 @@
+> **Team 7790** — [Baywatch CAM local setup and safety notes](BAYWATCH.md). The original PenguinCAM documentation follows.
+
 # PenguinCAM
 
 **Onshape-to-CNC for FRC Teams**

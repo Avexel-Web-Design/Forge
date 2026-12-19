@@ -52,7 +52,7 @@ class TestProcessJobRoute(unittest.TestCase):
         stock = stock or {'width': 24, 'height': 24}
         job = {
             'material': 'plywood',
-            'tool_diameter': 0.157,
+            'tool_diameter': 0.25,
             'thickness': 0.25,
             'tab_spacing': 6.0,
             'stock': stock,
@@ -180,9 +180,9 @@ class TestSessionGate(unittest.TestCase):
         resp = self.client.post('/part-outline', data={}, content_type='multipart/form-data')
         self.assertEqual(resp.status_code, 401)
 
-    def test_process_requires_session(self):
+    def test_legacy_process_disabled(self):
         resp = self.client.post('/process', data={}, content_type='multipart/form-data')
-        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.status_code, 403)
 
     def test_verify_then_allowed(self):
         # Turnstile is unconfigured in tests, so /session/verify bypasses the captcha

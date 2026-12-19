@@ -1072,7 +1072,6 @@
         dbg('session', { verified: state.verified });
         if (state.verified) {
           var o = $('#verify-overlay'); if (o) o.hidden = true;   // unblock the wizard
-          autoLoadConfig();  // /session/config is gated, so load only after we're verified
         } else {
           setVerifyStatus('Verification failed — please try again.');
           resetTurnstile();
@@ -1636,7 +1635,7 @@
       // and can't be produced from a plain DXF upload — offer only 2D and Tubing here.
       var opt25 = $('#opt-mode-25d'); if (opt25) opt25.hidden = true;
       var r25 = $('input[name="mode"][value="2.5d"]'); if (r25) r25.disabled = true;
-      bindConfigSource();
+
       establishUploadSession();
     }
     gotoStep('setup');

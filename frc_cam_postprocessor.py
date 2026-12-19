@@ -297,6 +297,10 @@ class FRCPostProcessor:
             self.plunge_rate = preset['plunge_rate']
             self.ramp_start_clearance = preset['ramp_start_clearance']
 
+        if self.config.machine_controller == 'grblHAL':
+            scale = 25.4 if self.units == 'mm' else 1
+            self.traverse_rate = preset['traverse_rate'] * scale
+            self.approach_rate = preset['approach_rate'] * scale
         self.spindle_speed = preset['spindle_speed']
         self.ramp_angle = preset['ramp_angle']
         self.stepover_percentage = preset['stepover_percentage']
@@ -1095,6 +1099,10 @@ class FRCPostProcessor:
             # that is essentially the tool diameter - within unit-conversion/DXF rounding -
             # is drilled, not rejected). A hole at the tool size is made by plunging straight
             # down (peck drill), not milling.
+            if self.config.machine_controller == 'grblHAL':
+                # The sheet planner assigns actual cutters after placement.
+                self.holes.append({'center': center, 'diameter': diameter})
+                continue
             if diameter < self.tool_diameter - self.hole_size_tolerance:
                 error_msg = f"Hole at ({center[0]:.3f}, {center[1]:.3f}) has diameter {diameter:.3f}\" which is too small for {self.tool_diameter:.3f}\" tool"
                 self._add_error(error_msg)
@@ -5704,7 +5712,8 @@ def assemble_job_gcode(part_jobs, header_pp, timestamp=None, suggested_filename=
     if not timestamp:
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    gcode = header_pp._generate_gcode_header(timestamp, is_job=True, job_part_count=len(part_jobs))
+    atc = header_pp.config.machine_controller == 'grblHAL'
+    gcode = [] if atc else header_pp._generate_gcode_header(timestamp, is_job=True, job_part_count=len(part_jobs))
 
     def _part_label(i, pj):
         name = pj.get('name', f'part {i}')
@@ -5712,7 +5721,7 @@ def assemble_job_gcode(part_jobs, header_pp, timestamp=None, suggested_filename=
         py = pj.get('place_y', 0.0)
         rot = pj.get('rotation', 0)
         # Sanitize the name for a comment (no nested parens, ASCII only).
-        safe_name = str(name).replace('(', '[').replace(')', ']')
+        safe_name = sanitize_gcode_comment(' '.join(str(name).splitlines()))
         return f"(--- PART {i}: {safe_name} @ X{px:.4f} Y{py:.4f} ROT {rot:g} deg ---)"
 
     def _emit_phase(section_title, phase_key):
@@ -5730,27 +5739,31 @@ def assemble_job_gcode(part_jobs, header_pp, timestamp=None, suggested_filename=
             gcode.extend(pj[phase_key])
         return True
 
-    # Phase A: all parts' interior features.
-    _emit_phase("PHASE: INTERIOR FEATURES", 'interior')
+    if atc:
+        from baywatch import emit
+        emit(header_pp, gcode, part_jobs, _emit_phase)
+    else:
+        # Phase A: all parts' interior features.
+        _emit_phase("PHASE: INTERIOR FEATURES", 'interior')
 
-    # Phase B: one shared refixturing pause between interiors and perimeters, if
-    # configured. Only meaningful when there are perimeters still to cut.
-    has_perimeters = any(pj.get('perimeter') for pj in part_jobs)
-    if header_pp.pause_before_perimeter and has_perimeters:
-        gcode.extend(header_pp._generate_pause_and_park_gcode(
-            'PAUSE FOR FIXTURING',
-            [
-                "All parts' internal features complete",
-                'Install screws through holes into sacrifice board on ALL parts',
-                'Fixture every part securely before perimeter cutting'
-            ]
-        ))
+        # Phase B: one shared refixturing pause between interiors and perimeters, if
+        # configured. Only meaningful when there are perimeters still to cut.
+        has_perimeters = any(pj.get('perimeter') for pj in part_jobs)
+        if header_pp.pause_before_perimeter and has_perimeters:
+            gcode.extend(header_pp._generate_pause_and_park_gcode(
+                'PAUSE FOR FIXTURING',
+                [
+                    "All parts' internal features complete",
+                    'Install screws through holes into sacrifice board on ALL parts',
+                    'Fixture every part securely before perimeter cutting'
+                ]
+            ))
 
-    # Phase C: all parts' perimeters (tab removal deferred to phase D).
-    _emit_phase("PHASE: PERIMETERS", 'perimeter')
+        # Phase C: all parts' perimeters (tab removal deferred to phase D).
+        _emit_phase("PHASE: PERIMETERS", 'perimeter')
 
-    # Phase D: all parts' tab removals (only parts whose perimeter left tabs).
-    _emit_phase("PHASE: TAB REMOVAL", 'tab_removal')
+        # Phase D: all parts' tab removals (only parts whose perimeter left tabs).
+        _emit_phase("PHASE: TAB REMOVAL", 'tab_removal')
 
     gcode.extend(header_pp._generate_gcode_footer())
 

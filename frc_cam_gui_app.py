@@ -352,6 +352,17 @@ def normalize_material(material):
         return 'polycarbonate'
     return material
 
+@app.before_request
+def baywatch_access():
+    if request.remote_addr not in ('127.0.0.1', '::1'):
+        return jsonify(error='Local installation only'), 403
+    if request.path == '/onshape/auth' and not all(os.getenv(k) for k in
+            ('ONSHAPE_CLIENT_ID', 'ONSHAPE_CLIENT_SECRET', 'BASE_URL', 'BAYWATCH_ROSTER')):
+        return jsonify(error='Mentor OAuth registration required'), 503
+    if request.path in ('/process', '/session/config', '/config/refresh') or request.path.startswith(('/debug', '/drive')):
+        return jsonify(error='Disabled in Baywatch flat-sheet mode'), 403
+
+
 @app.after_request
 def _persist_onshape_tokens(response):
     """
@@ -407,115 +418,25 @@ def get_onshape_client_or_401():
 TEAM_CONFIG_TTL_SECONDS = 600  # 10 minutes
 
 
+import baywatch
+import onshape_budget
+
 def _load_team_config_into_session(client):
-    """Fetch PenguinCAM-config.yaml from the user's Onshape classroom and store it in the
-    session. Single source of truth for how config lands in the session - used by the OAuth
-    callback (initial load), the /config/refresh route, and the TTL auto-refresh below."""
-    config_yaml = client.fetch_config_file() if client else None
-    # Validate/sanitize even the Onshape-hosted config: a mentor can commit crappy YAML to
-    # their classroom just as easily as an upload user can host it. Lenient mode never raises
-    # -- it drops out-of-range values (reverting them to defaults) and sanitizes strings for
-    # G-code safety, so a bad config degrades instead of breaking the page.
-    config_data = None
-    if config_yaml:
-        config_data, warnings = validate_and_sanitize_config(config_yaml, strict=False)
-        for w in warnings:
-            log(f"⚠️  Team config: {w}")
-    if config_data:
-        team_config = TeamConfig.from_dict(config_data)
-        log(f"✅ Team config loaded: {team_config.team_name} (#{team_config.team_number})")
-        session['team_config_data'] = team_config._data
-        session['team_config'] = team_config.to_dict()
-        session['team_number'] = team_config.team_number
-        session['team_config_url'] = getattr(client, 'last_config_url', None)
-        session['using_default_config'] = False
-        session.pop('team_config_error', None)
-    else:
-        log("⚠️  No team config found - using defaults")
-        team_config = TeamConfig()
-        session['team_config_data'] = {}
-        session['team_config'] = team_config.to_dict()
-        session['team_number'] = team_config.team_number
-        session.pop('team_config_url', None)
-        session['using_default_config'] = True
-        # Why the lookup came up empty, in plain language, so /config/refresh can tell the
-        # user instead of silently re-rendering an identical page (see fetch_config_file).
-        session['team_config_error'] = getattr(client, 'last_config_error', None) if client else None
-    session['team_config_fetched_at'] = time.time()
-    # Persist any token refresh triggered by the Onshape API calls above.
-    if client:
-        session_manager.update_session_tokens(client)
-    return team_config
-
-
-def _maybe_refresh_team_config():
-    """Best-effort TTL refresh of the cached team config (see TEAM_CONFIG_TTL_SECONDS).
-    Runs on every page render but only actually re-fetches once the cached copy goes stale.
-    Silently keeps the existing session copy if Onshape is unreachable or the re-fetch
-    fails, so a transient error never blocks the page."""
-    if not ONSHAPE_AVAILABLE:
-        return
-    if time.time() - session.get('team_config_fetched_at', 0) < TEAM_CONFIG_TTL_SECONDS:
-        return
-    client = session_manager.get_client(get_current_user_id())
-    if not client:
-        return
-    try:
-        _load_team_config_into_session(client)
-    except Exception as e:
-        log(f"⚠️  Team config TTL refresh failed, keeping cached copy: {e}")
-        # Bump the timestamp so a persistent failure doesn't re-hit Onshape every render.
-        session['team_config_fetched_at'] = time.time()
+    config = _active_team_config()
+    session['team_name'] = config.team_name
+    session['team_number'] = config.team_number
+    return config
 
 
 def _active_team_config(machine_id=None):
-    """The TeamConfig that applies to the current COMPUTE request (/process, /process-job,
-    /part-outline). Upload-supplied config (from the anonymous flow's POST /session/config)
-    takes precedence when present; otherwise the Onshape classroom config cached in the
-    session; otherwise Team 6238 defaults. Single resolver so the compute endpoints agree
-    with what the page rendered. Note: only the upload flow ever sets `upload_config_data`,
-    so an Onshape user (who never hits /session/config) transparently keeps their config.
-
-    `machine_id` binds the returned config to the machine the job selected, so ALL of that
-    machine's settings apply (tabs, pockets, z_reference, park, coolant, bed size, ...) --
-    not just its materials. Falls back to the session's machine, then the config's default,
-    so a request that omits machine_id still matches what the page rendered."""
-    if session.get('upload_config_data'):
-        config = TeamConfig.from_dict(session['upload_config_data'])
-    else:
-        config = TeamConfig.from_dict(session.get('team_config_data', {}))
-    return config.for_machine(machine_id or session.get('machine_id'))
+    return TeamConfig(baywatch.PROFILE)
 
 
 def _app_template_context(force_defaults=False):
-    """Build the shared template context (machines, materials, tool, bed size) used by
-    both the legacy single-part page and the multi-part wizard.
-
-    force_defaults=True (the anonymous upload flow) skips the Onshape config refresh
-    entirely and NEVER reads the Onshape `team_config_data` (so a prior Onshape login in the
-    same browser can't leak in). It instead uses the upload flow's own `upload_config_data`
-    -- the team config that flow supplied via POST /session/config -- or the built-in Team
-    6238 defaults when none has been supplied. Either way it makes NO Onshape calls."""
-    if not force_defaults:
-        _maybe_refresh_team_config()  # opportunistic TTL refresh before we read the cached copy
     user_name = None if force_defaults else session.get('user_name')
-    team_name = None if force_defaults else session.get('team_name')
-
-    if force_defaults:
-        team_config_data = session.get('upload_config_data', {})
-        using_default = not bool(team_config_data)
-    else:
-        team_config_data = session.get('team_config_data', {})
-        # Derive from the data rather than the stored flag: the two are always written
-        # together by _load_team_config_into_session, and deriving means a session that
-        # never completed a lookup reports "defaults" instead of claiming a real config.
-        using_default = not bool(team_config_data)
-    # Bind to the session's machine so this context reflects the same machine the compute
-    # endpoints will use. active_machine_id resolves a stale/unknown session id back to the
-    # default machine, so a config edit that renames machines can't leave the page pointing
-    # at a machine that no longer exists.
-    team_config = TeamConfig(team_config_data).for_machine(session.get('machine_id'))
-
+    team_config = _active_team_config()
+    team_name = team_config.team_name
+    using_default = False
     machines = team_config.get_available_machines()
     current_machine_id = team_config.active_machine_id
 
@@ -528,7 +449,7 @@ def _app_template_context(force_defaults=False):
     machine_x_max = team_config_dict.get('machine_x_max') or 48.0
     machine_y_max = team_config_dict.get('machine_y_max') or 96.0
 
-    available_materials = team_config.get_available_materials(current_machine_id)
+    available_materials = dict(baywatch.MACHINE['materials'])
     available_materials['aluminum_tube'] = {
         **available_materials.get('aluminum', {}),
         'name': 'Aluminum Tube'
@@ -544,7 +465,7 @@ def _app_template_context(force_defaults=False):
     machines_info = {}
     for mid in machines.keys():
         md = team_config.to_dict(mid)
-        mats = team_config.get_available_materials(mid)
+        mats = baywatch.MACHINE['materials']
         machines_info[mid] = {
             'name': md.get('machine_name') or mid,
             'x_max': md.get('machine_x_max'),
@@ -581,6 +502,9 @@ def _app_template_context(force_defaults=False):
         # the user staring at "Using default configuration" with no explanation at all.
         'team_config_error': None if force_defaults else session.get('team_config_error'),
         'machines': machines,
+        'api_calls': onshape_budget.usage(),
+        'api_limit': onshape_budget.LIMIT,
+        'tools': {str(n): t['diameter'] for n, t in baywatch.TOOLS.items()},
         'machines_info': machines_info,
         'current_machine_id': current_machine_id,
         'materials': available_materials,
@@ -725,60 +649,6 @@ def session_verify():
     return jsonify({'ok': False, 'error': 'Verification failed.'}), 403
 
 
-def _config_status_payload():
-    """JSON-safe snapshot of the upload flow's current config (team name, machine/material/
-    tool/bed context) so the client can apply a newly-loaded config in place without a full
-    page reload. Mirrors the template context used on initial render."""
-    ctx = dict(_app_template_context(force_defaults=True))
-    # incomplete_materials is a set (not JSON-serializable); the rest is plain data.
-    ctx['incomplete_materials'] = sorted(ctx.get('incomplete_materials', []))
-    team_config = _active_team_config()
-    ctx['team_name'] = team_config.team_name
-    ctx['team_number'] = team_config.team_number
-    ctx['config_url'] = session.get('upload_config_url')
-    return ctx
-
-
-@app.route('/session/config', methods=['POST'])
-@limiter.limit("30 per minute")
-def session_config():
-    """Set (or clear) the team config for the anonymous UPLOAD flow.
-
-    The browser fetches a team-hosted YAML config client-side (from a CORS-friendly host)
-    and POSTs its text here; we validate/sanitize it STRICTLY (rejecting bad input with a
-    user-facing message) and store the result under `upload_config_data` -- kept separate
-    from the Onshape `team_config_data` so the two flows never cross-contaminate. An empty or
-    absent `yaml` clears back to Team 6238 defaults. Gated like the compute endpoints, so
-    only a verified session can set it."""
-    gate = _require_app_session()
-    if gate:
-        return gate
-    data = request.get_json(silent=True) or {}
-    yaml_text = data.get('yaml')
-    source_url = (data.get('url') or '').strip() or None
-
-    # Empty content -> clear the upload config, revert to defaults.
-    if not yaml_text or not yaml_text.strip():
-        session.pop('upload_config_data', None)
-        session.pop('upload_config_url', None)
-        log("🧹 Upload team config cleared - using defaults")
-        return jsonify({'ok': True, 'cleared': True, **_config_status_payload()})
-
-    try:
-        config_dict, warnings = validate_and_sanitize_config(yaml_text, strict=True)
-    except ConfigValidationError as e:
-        return jsonify({'ok': False, 'error': e.message}), 400
-
-    team_config = TeamConfig.from_dict(config_dict)
-    session['upload_config_data'] = team_config._data
-    session['upload_config_url'] = source_url
-    # Newline-strip the URL before logging (avoid log-forging via the user-supplied value).
-    safe_url = (source_url or '').replace('\n', ' ').replace('\r', ' ')[:200]
-    log(f"✅ Upload team config set: {team_config.team_name} (#{team_config.team_number})"
-        + (f" from {safe_url}" if safe_url else ""))
-    return jsonify({'ok': True, 'warnings': warnings, **_config_status_payload()})
-
-
 def _serve_wizard_upload():
     """Render the multi-part wizard full-screen in DXF-upload (non-Onshape) mode.
 
@@ -798,44 +668,6 @@ def _serve_wizard_upload():
 def index():
     """Render the main app: the multi-part wizard, full-screen, in DXF-upload mode."""
     return _serve_wizard_upload()
-
-
-@app.route('/config/refresh')
-def refresh_config():
-    """Force an immediate re-search for the team config in Onshape (the subtle reload glyph
-    next to the config banner). Same fetch-and-store as login and the TTL refresh.
-
-    Offered whether or not a config is currently loaded: a team that starts on defaults and
-    only later adds PenguinCAM-config.yaml needs exactly this button, and before it was
-    rendered only once a config had ALREADY been found - so the one case that needed it
-    most had no way to trigger it.
-
-    Stashes a one-shot outcome message (consumed by the next render) because the failure
-    mode is otherwise invisible: without it, a click that finds nothing returns a
-    byte-identical page and looks like a broken button."""
-    if not ONSHAPE_AVAILABLE:
-        session['config_refresh_result'] = {'ok': False, 'message': 'Onshape integration is not enabled.'}
-        return redirect(request.referrer or '/')
-    client = session_manager.get_client(get_current_user_id())
-    if not client:
-        session['config_refresh_result'] = {
-            'ok': False, 'message': 'You are not signed in to Onshape, so there is nowhere to look.'}
-        return redirect(request.referrer or '/')
-    try:
-        team_config = _load_team_config_into_session(client)
-    except Exception as e:
-        log(f"⚠️  Manual team config refresh failed: {e}")
-        session['config_refresh_result'] = {
-            'ok': False, 'message': f'The lookup failed: {e}'}
-        return redirect(request.referrer or '/')
-    if session.get('using_default_config'):
-        reason = session.get('team_config_error') or 'No PenguinCAM-config.yaml was found.'
-        session['config_refresh_result'] = {'ok': False, 'message': f'Still using defaults. {reason}'}
-    else:
-        session['config_refresh_result'] = {
-            'ok': True,
-            'message': f'Loaded config for {team_config.team_number} ({team_config.team_name}).'}
-    return redirect(request.referrer or '/')
 
 
 @app.route('/app')
@@ -1244,6 +1076,14 @@ def process_job():
         machine_id = job.get('machine_id')
         timestamp_str = request.form.get('timestamp', '')
 
+        import math
+        if (material not in baywatch.MACHINE['materials'] or tool_diameter != .25
+                or machine_id not in (None, '', baywatch.PROFILE['default_machine'])
+                or not 0 < thickness <= 5 or not 0 < tab_spacing < 100
+                or any(not math.isfinite(float(part.get(k, 0))) for part in parts_spec
+                       for k in ('place_x', 'place_y', 'rotation'))):
+            return jsonify(error='Invalid AltMill job settings'), 400
+
         # Stock size (and G54 origin) are derived server-side from the placed parts'
         # combined bounding box; the client's stock field is advisory only. This avoids
         # a client/server bbox mismatch flagging a part as "outside" its own stock.
@@ -1328,7 +1168,7 @@ def process_job():
         part_jobs = []
         response_parts = []
         for i, item in enumerate(prepared):
-            phases = item['pp'].generate_part_phases()
+            phases = baywatch.phases(item['pp'])
             if phases['errors']:
                 for e in phases['errors']:
                     gen_errors.append({'part_index': i, 'name': item['name'], 'error': e})
@@ -1336,8 +1176,7 @@ def process_job():
             part_jobs.append({
                 'name': item['name'], 'place_x': item['place_x'],
                 'place_y': item['place_y'], 'rotation': item['rotation'],
-                'interior': phases['interior'], 'perimeter': phases['perimeter'],
-                'tab_removal': phases['tab_removal'],
+                **phases,
             })
             for note in getattr(item['pp'], 'warnings', []):
                 job_warnings.append(f"{item['name']}: {note}")
@@ -1357,10 +1196,10 @@ def process_job():
                                     timestamp=timestamp_str or None,
                                     suggested_filename=job.get('name', 'job'))
 
-        output_path = os.path.join(OUTPUT_FOLDER, result.filename)
+        output_path = os.path.join(OUTPUT_FOLDER, secrets.token_hex(16) + '.nc')
         with open(output_path, 'w') as fh:
             fh.write(result.gcode)
-        output_token = file_token_manager.register_file(output_path, result.filename)
+        output_token = file_token_manager.register_file(output_path, 'DRAFT-' + result.filename)
 
         log(f"[JOB] assembled {result.stats['num_parts']} parts, "
             f"{result.stats['total_lines']} lines, {result.stats['cycle_time_display']}")
@@ -1787,27 +1626,15 @@ def onshape_oauth_callback():
         if not token_data:
             return "Authorization failed: Could not get access token", 400
 
-        # Store client in session
-        # In production, you'd want to store tokens in a database
-        user_id = get_current_user_id()
-        session_manager.create_session(user_id, client)
+        user = client.get_user_session_info() or {}
+        email = (user.get('email') or '').strip().lower()
+        roster = {entry.strip().lower() for entry in os.getenv('BAYWATCH_ROSTER', '').split(',')}
+        if not email or email not in roster:
+            return 'Classroom membership required', 403
+        session_manager.create_session(get_current_user_id(), client)
         session['onshape_authenticated'] = True
-
-        # Fetch user info and team config for session
-        log("\n" + "="*60)
-        log("Fetching user and team config after OAuth")
-        log("="*60)
-
-        # Get user session info
-        user_session = client.get_user_session_info()
-        if user_session:
-            user_name = user_session.get('name')
-            user_email = user_session.get('email')
-            log(f"✅ User: {user_name} ({user_email})")
-            session['user_name'] = user_name
-            session['user_email'] = user_email
-
-        # Load the team's config file (lives in the user's own Onshape documents).
+        session['user_name'] = user.get('name')
+        session['user_email'] = email
         _load_team_config_into_session(client)
 
         log("="*60 + "\n")
@@ -1880,6 +1707,10 @@ def onshape_export_face():
     fid = data.get('faceId')
     bid = data.get('partId') or data.get('bodyId')
     multilayer = str(data.get('multilayer', '')).lower() in ('true', '1', 'yes')
+    if multilayer:
+        return jsonify(error='Only flat face exports are enabled'), 400
+    if mvid:
+        wid = vid = None
     if not all([did, eid, fid]) or not (wid or vid or mvid):
         return jsonify({'error': 'Missing selection IDs (need document/workspace-or-version/element/face).'}), 400
 
@@ -1913,6 +1744,9 @@ def onshape_export_face():
                     break
         except Exception:
             pass
+
+        if not face_normal:
+            return jsonify(error='Cannot verify face orientation. Select a planar face or upload a DXF.'), 400
 
         # Scope the export to the selected part's body. Onshape's face-selection message
         # doesn't reliably include a part/body id, and without one the 2.5D depth search

@@ -115,7 +115,7 @@
   /* ----------------------------------------------------------- parsing */
   GcodeViewer.prototype._parse = function (gcode) {
     var lines = gcode.split('\n');
-    var moves = [];
+    var moves = [], activeTool = null;
     var cx = 0, cy = 0, cz = 0;
     var b = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
     function track(x, y, z) {
@@ -126,6 +126,8 @@
     for (var li = 0; li < lines.length; li++) {
       var t = lines[li].trim();
       if (!t || t.charAt(0) === '(' || t.charAt(0) === ';') continue;
+      var change = t.match(/^M6\s+T(\d+)/);
+      if (change) { activeTool = change[1]; continue; }
       var gm = t.match(/^(G[0-3])\b/);
       if (!gm) continue;
       var type = gm[1];
@@ -151,14 +153,14 @@
             var ang = sa + sweep * tt;
             var px = ccx + r * Math.cos(ang), py = ccy + r * Math.sin(ang), pz = sz + zStep * (s + 1);
             if (isNaN(px) || isNaN(py) || isNaN(pz)) continue;
-            moves.push({ type: type, from: { x: cx, y: cy, z: cz }, to: { x: px, y: py, z: pz }, line: t });
+            moves.push({ tool: activeTool, type: type, from: { x: cx, y: cy, z: cz }, to: { x: px, y: py, z: pz }, line: t });
             cx = px; cy = py; cz = pz; track(cx, cy, cz);
           }
           continue;
         }
       }
       if (nx !== cx || ny !== cy || nz !== cz) {
-        moves.push({ type: type, from: { x: cx, y: cy, z: cz }, to: { x: nx, y: ny, z: nz }, line: t });
+        moves.push({ tool: activeTool, type: type, from: { x: cx, y: cy, z: cz }, to: { x: nx, y: ny, z: nz }, line: t });
         cx = nx; cy = ny; cz = nz; track(cx, cy, cz);
       }
     }
@@ -213,6 +215,7 @@
       new THREE.CylinderGeometry(toolDia / 2, toolDia / 2, toolLen, 16),
       new THREE.MeshStandardMaterial({ color: 0xc0c0c0, metalness: 0.8, roughness: 0.2, emissive: 0x404040 })
     );
+    this.toolMesh.userData.diameter = toolDia;
     this.toolMesh.userData.toolLength = toolLen;
     this.scene.add(this.toolMesh);
 
@@ -250,6 +253,10 @@
       } else {
         x = move.to.x; y = move.to.y; z = move.to.z;
       }
+      var diameter = (window.PenguinCAM.tools || {})[move.tool];
+      var scale = diameter ? diameter / this.toolMesh.userData.diameter : 1;
+      this.toolMesh.scale.set(scale, 1, scale);
+      if (move.tool && e.scrubberOp) e.scrubberOp.textContent = 'T' + move.tool + ' · ' + e.scrubberOp.textContent;
       var tl = this.toolMesh.userData.toolLength;
       this.toolMesh.position.set(x, z + tl / 2, -y);
     }

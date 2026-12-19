@@ -140,7 +140,7 @@ class OnshapeClient:
                 config = json.load(f)
         
         # Override with environment variables (these take precedence)
-        config['client_id'] = os.environ.get('ONSHAPE_CLIENT_ID', config.get('client_id', 'VKDKRMPYLAC3PE6YNHRWFGRTW37ZFWTG2IDE5UI='))
+        config['client_id'] = os.environ.get('ONSHAPE_CLIENT_ID', config.get('client_id'))
         config['client_secret'] = os.environ.get('ONSHAPE_CLIENT_SECRET', config.get('client_secret'))
         
         # Set defaults for other fields if not present
@@ -366,6 +366,10 @@ class OnshapeClient:
                     "access token expired and refresh failed")
 
     def _make_api_request(self, method, endpoint, **kwargs):
+        from onshape_budget import request
+        return request(self, method, endpoint, self._send_api_request, kwargs)
+
+    def _send_api_request(self, method, endpoint, **kwargs):
         """
         Make an authenticated API request to Onshape
         
@@ -601,40 +605,9 @@ class OnshapeClient:
             log(f"Error with exportinternal: {e}")
             log(traceback.format_exc())
         
-        # Fallback: Try async translations API
-        log("\n[Method 2] Trying async translations API...")
-        result = self.export_dxf_async(document_id, workspace_id, element_id,
-                                       version_id=version_id, microversion_id=microversion_id)
-        if result:
-            return result
-
-        # Fallback: Try POST /export endpoint
-        log("\n[Method 3] Trying POST /export endpoint...")
-        endpoint = f"/partstudios/{self._wvm_path(document_id, workspace_id, version_id, microversion_id)}/e/{element_id}/export"
-        
-        try:
-            body = {
-                "format": "DXF",
-                "version": "2013",
-                "flattenAssemblies": True
-            }
-            
-            response = self._make_api_request('POST', endpoint, json=body)
-            
-            if response.status_code == 200:
-                log(f"Success! DXF content length: {len(response.content)} bytes")
-                return response.content
-            else:
-                log(f"POST export failed: {response.status_code}")
-                
-        except OnshapeAuthError:
-            raise
-        except Exception as e:
-            log(f"Error with POST export: {e}")
-        
-        log("\n=== All export methods failed ===")
+        # Do not spend classroom calls on translations or retries via other APIs.
         return None
-    
+
     def start_dxf_translation(self, document_id, workspace_id, element_id,
                               version_id=None, microversion_id=None):
         """

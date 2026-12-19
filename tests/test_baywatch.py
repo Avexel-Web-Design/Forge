@@ -1,0 +1,76 @@
+import io
+import json
+
+import ezdxf
+import pytest
+
+from frc_cam_gui_app import app, limiter
+
+
+def sheet(diameter=.18):
+    doc = ezdxf.new(units=1)
+    model = doc.modelspace()
+    model.add_lwpolyline([(0, 0), (5, 0), (5, 3), (0, 3)], close=True)
+    for x, d in enumerate([.5, diameter, .201], 1):
+        model.add_circle((x, 1), d / 2)
+    stream = io.StringIO()
+    doc.write(stream)
+    return io.BytesIO(stream.getvalue().encode())
+
+
+def submit(material='plywood', diameter=.18):
+    limiter.reset()
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session['app_verified'] = True
+    job = dict(parts=[dict(file_index=0, place_x=x) for x in (0, 6)],
+               tool_diameter=.25, material=material, thickness=.25)
+    return client.post('/process-job', data={'job': json.dumps(job),
+                                             'file_0': (sheet(diameter), 'coupon.dxf')})
+
+
+@pytest.mark.parametrize('material', ['plywood', 'aluminum_6061', 'polycarbonate', 'srpp'])
+def test_sheet(material):
+    response = submit(material)
+    assert response.status_code == 200, response.json
+    code = response.json['gcode']
+    assert [line for line in code.splitlines() if line.startswith('M6')] == [
+        'M6 T2', 'M6 T1', 'M6 T3', 'M6 T2']
+    assert not any(word in code for word in ['G53', 'G49', 'G83', 'TAB REMOVAL'])
+    drilling = code.split('M6 T3')[1].split('M6 T2')[0]
+    assert drilling.count('G1 Z-0.0080') == 2
+    if material == 'aluminum_6061':
+        assert 'F250.0  ; Position' in code and 'F35.0  ; Approach' in code
+    assert 'PERIMETER' not in code.rsplit('M6 T2', 1)[0]
+    assert code.strip().endswith('M30  ; Program end')
+
+
+def test_reject():
+    assert submit(diameter=.09).status_code == 400
+    assert submit(material='unlisted').status_code == 400
+
+
+def test_geometry_cache_and_usage(tmp_path, monkeypatch):
+    from requests import Response
+    from onshape_integration import OnshapeClient
+    import onshape_budget
+
+    monkeypatch.setattr(onshape_budget, 'ROOT', tmp_path)
+    sent = []
+
+    def send(self, method, endpoint, **kwargs):
+        sent.append(endpoint)
+        res = Response()
+        res.status_code = 200
+        res._content = b'{"bodies": []}' if method == 'GET' else b'DXF'
+        return res
+
+    monkeypatch.setattr(OnshapeClient, '_send_api_request', send)
+    for revision in ('xyz', 'xyz', 'next', None, None):
+        client = OnshapeClient()
+        client.access_token = 'fixture'
+        workspace = None if revision else 'live'
+        assert client.list_faces('doc', workspace, 'el', microversion_id=revision) == {'bodies': []}
+        assert client.export_face_to_dxf('doc', workspace, 'el', 'face', microversion_id=revision) == b'DXF'
+    assert len(sent) == onshape_budget.usage() == 8
+    assert all(path.endswith(('/bodydetails', '/exportinternal')) for path in sent)

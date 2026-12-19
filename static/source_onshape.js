@@ -71,10 +71,10 @@
     var faceId = s.selectionId || s.entityId || s.id;
     var partId = s.partId || s.bodyId || null;
     if (!faceId) { arm(); return; }
-    exportFace(faceId, partId);
+    exportFace(faceId, partId, s.microversionId || d.microversionId);
   });
 
-  function exportFace(faceId, partId) {
+  function exportFace(faceId, partId, revision) {
     if (P.onSelectionBusy) P.onSelectionBusy(true);
     // In 2.5D mode the backend builds a depth-layered DXF of all parallel faces;
     // otherwise it exports the single selected face flat. Read the mode live so a
@@ -87,7 +87,7 @@
       body: JSON.stringify({
         documentId: ctx.documentId, workspaceId: ctx.workspaceId, elementId: ctx.elementId,
         // Present when the panel was launched on an older version/microversion (no workspace).
-        versionId: ctx.versionId, microversionId: ctx.microversionId,
+        versionId: ctx.versionId, microversionId: revision || (ctx.workspaceId && !ctx.workspaceId.includes("{") ? null : ctx.microversionId),
         faceId: faceId, partId: partId, multilayer: multilayer
       })
     })

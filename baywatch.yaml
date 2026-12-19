@@ -1,0 +1,279 @@
+# PenguinCAM Team Configuration (Version 2) - ALTMILL DRAFT
+# Clone of PenguinCAM-config-template.yaml, adapted for Team 7790's
+# Sienci AltMill MK2 4x4 (SLB-EXT / grblHAL / gSender) with RapidChange ATC.
+#
+# STATUS: DRAFT - every feed/material value below needs test coupons on the
+# real machine before students rely on it. Items marked VERIFY or TODO must
+# be confirmed against your machine / the forked code before first use.
+#
+# CHANGED vs template:
+# - Replaced Omio X8 + Avid Pro2424 machines with a single AltMill MK2 4x4
+# - Materials: plywood, 6061, polycarbonate, SRPP (draft starting values)
+# - default_tool is now the 1/4" endmill (main contour/pocket tool)
+# ADDED vs template (CUSTOM EXTENSION - stock PenguinCAM does not have this,
+# your fork must implement it; stock code will likely ignore this block):
+# - tool_changer: tool table + operation ordering for M6 tool changes
+# KEPT from template: team info, tabs, holes, pockets, tube_facing, layout.
+
+# =============================================================================
+# CONFIG VERSION AND DEFAULT MACHINE
+# =============================================================================
+version: 2
+
+# Which machine to use by default (if not specified in UI)
+default_machine: altmill_mk2_4x4
+
+# =============================================================================
+# TEAM INFORMATION (applies to all machines)
+# =============================================================================
+team:
+  number: 7790
+  name: "Baywatch Robotics"
+
+# =============================================================================
+# MACHINES
+# =============================================================================
+machines:
+  # -------------------------------------------------------------------------
+  # MACHINE 1: Sienci AltMill MK2 4x4 (only machine)
+  # -------------------------------------------------------------------------
+  altmill_mk2_4x4:
+    name: "AltMill MK2 4x4"
+
+    # Machine specifications
+    machine:
+      name: "AltMill MK2 4x4"
+      manufacturer: "Sienci Labs"
+      # TODO (fork): "grblHAL" is NOT one of stock PenguinCAM's known
+      # controller strings (Mach3/Mach4/LinuxCNC). The fork needs a grblHAL
+      # dialect (M6 handling, G43/G43.1 tool-length offsets, spindle codes).
+      controller: "grblHAL"
+
+      # Machine work envelope (inches) - Sienci spec working area
+      dimensions:
+        x_max: 49.0
+        y_max: 49.0
+        z_max: 5.5        # VERIFY: usable Z above spoilboard with your tool lengths
+
+      # Park position (machine coordinates for safe part access)
+      # VERIFY on machine: grblHAL machine coords start at home (0,0,top).
+      # Front-left + Z fully up is the safe-adjacent staging spot. Confirm
+      # homing corner/orientation on YOUR machine before trusting this.
+      unverified_park_position:
+        x: 1.0
+        y: 1.0
+        z: 0.0
+
+      # Coordinate systems
+      standard_work_offset: "G54"       # Work offset for standard operations
+      tube_jig_work_offset: "G55"       # Work offset for tube jig operations
+
+      coolant: "None"                    # Air, Flood, Mist, None
+
+    # Default tooling for this machine (shown first in UI)
+    default_tool:
+      diameter: 0.25                    # 1/4" end mill - main contour/pocket tool
+
+    # =========================================================================
+    # CUSTOM EXTENSION: TOOL CHANGER (not in stock PenguinCAM v2 schema)
+    # RapidChange ATC on grblHAL: CAM emits "M6 T<n>", the firmware TC macro
+    # does the park/swap/tool-length work. NOTE: verify gSender is not
+    # rewriting/stripping M6 lines (reported by some users) - test before
+    # building the whole workflow around it.
+    # =========================================================================
+    tool_changer:
+      # How tool changes are triggered in generated G-code
+      trigger: "M6"                     # grblHAL TC macro invokes RapidChange cycle
+
+      # Tool table. Flute counts marked VERIFY - check the actual bits.
+      tools:
+        - number: 1
+          name: "1/8in endmill"
+          type: "endmill"
+          diameter: 0.125
+          flutes: 2                     # VERIFY
+          use_for: "detail pockets, tight radii, small features"
+
+        - number: 2
+          name: "1/4in endmill"
+          type: "endmill"
+          diameter: 0.25
+          flutes: 2                     # VERIFY
+          use_for: "pockets, contours, perimeter"
+
+        - number: 3
+          name: "0.201in drill"
+          type: "drill"
+          diameter: 0.201
+          flutes: 2                     # a drill; field kept for schema consistency
+          use_for: "peck-drilling #10 clearance holes"
+
+      # Order operations run in. Interior work before perimeter so tabs are
+      # the only thing holding parts at the end. Perimeter goes LAST and is
+      # assigned to tool 2, so the ATC returns to T2 for the final pass -
+      # with an ATC that extra change is seconds, and it keeps the fast
+      # 1/4" tool on the longest cut.
+      operation_order:
+        - group: "interior"
+          tool: 2                       # rough pockets/contours with 1/4"
+        - group: "detail"
+          tool: 1                       # remaining small features with 1/8"
+        - group: "holes"
+          tool: 3                       # peck-drill all holes
+        - group: "perimeter"
+          tool: 2                       # final cut-out, tabs release at end
+
+    # General machining preferences
+    machining:
+      # Z-axis reference system (PenguinCAM convention: Z=0 at spoilboard)
+      z_reference:
+        sacrifice_board_depth: 0.008    # How far to cut into sacrifice board (inches)
+        clearance_height: 0.5           # Clearance above material for rapid moves (inches)
+
+      # Tab parameters (for perimeter operations)
+      tabs:
+        enabled: true                   # Whether to use tabs at all
+        width: 0.25                     # Default tab width (inches)
+        height: 0.15                    # Default tab height (inches)
+        remove_tabs: false               # Automatically remove tabs at end of job
+
+      # Hole detection
+      holes:
+        detection_tolerance: 0.0001     # Tolerance for detecting circular holes (inches)
+        min_millable_multiplier: 1.2    # Minimum hole diameter as multiple of tool diameter
+
+      # Fixturing options
+      fixturing:
+        pause_before_perimeter: false   # M0 pause before perimeter for screw fixturing
+
+      # Pocket/hole contouring (for large internal through-cuts)
+      pockets:
+        # Contour threshold: feature area in multiples of tool cross-section (at 100% stepover)
+        # Actual threshold scales directly with stepover (tighter stepover = lower area threshold)
+        # Formula: threshold_area = contour_threshold x tool_diameter^2 x stepover_percentage
+        # Applies to both irregular pockets AND large circular holes
+        # IMPORTANT: Only applies to through-cuts (features cutting to sacrifice board at Z=0)
+        #            Partial-depth features are ALWAYS fully cleared (need flat bottoms)
+        # Large through-cut features are contoured instead of fully cleared to save machining time
+        # Note: Contoured features require manual post-processing to remove the tab-held center
+        # Set to 0 to disable contouring entirely (always fully clear all pockets/holes)
+        contour_threshold: 510          # Default: 510 (aluminum: ~2.0" dia, plywood: ~3.2" dia, polycarbonate: ~3.0" dia)
+
+    # Tube facing parameters (for aluminum tube operations)
+    # KEPT UNCHANGED from template - only matters if tube mode is used.
+    tube_facing:
+      depth_margin: 0.005               # Extra depth beyond half tube height (inches)
+      max_roughing_depth: 0.3           # Maximum depth per roughing pass (inches)
+      max_finishing_depth: 0.51         # Maximum depth per finishing pass (inches)
+
+      phase_1:
+        roughing_tool_edge: 0.05        # Phase 1 roughing position (inches)
+        finishing_tool_edge: 0.0625     # Phase 1 finishing position (inches)
+
+      phase_2:
+        roughing_tool_edge: -0.0125     # Phase 2 roughing position (inches)
+        finishing_tool_edge: 0.0        # Phase 2 finishing position (inches)
+
+      arc_advance: 0.04                 # Arc advance distance in X (inches)
+      arc_radius: 0.05                  # Arc radius for clearing moves (inches)
+
+    # Material-specific settings for THIS MACHINE
+    # Values are DRAFT STARTING POINTS for the 1/4" tool at 18k RPM,
+    # scaled from PenguinCAM's Avid profile up for the AltMill's rigidity.
+    # Test-cut each material/tool combo and tune before production use.
+    # NOTE on max_slotting_depth: template ships 0.4 (plywood) / 0.2 (alu) as
+    # "inches per pass", which reads like a fraction-of-diameter in disguise.
+    # VERIFY how the postprocessor interprets this field in the fork before
+    # trusting ANY value here - draft below uses absolute DOC for a 1/4" tool.
+    materials:
+      plywood:
+        name: "Plywood"
+        description: "DRAFT - 18K RPM, ~100 IPM, test coupon required"
+
+        spindle_speed: 18000            # RPM
+        feed_rate: 100.0                # Cutting feed rate (IPM)
+        ramp_feed_rate: 65.0            # Ramp feed rate (IPM)
+        plunge_rate: 40.0               # Plunge feed rate for tab Z moves (IPM)
+        traverse_rate: 300.0            # Lateral moves above material (IPM)
+        approach_rate: 60.0             # Z approach to ramp start (IPM)
+
+        ramp_angle: 20.0                # Ramp angle in degrees
+        ramp_start_clearance: 0.150     # Clearance above material to start ramping (inches)
+        stepover_percentage: 0.65       # Radial stepover as fraction of tool diameter
+        helix_radius_multiplier: 0.75   # Helix entry radius as fraction of tool radius
+        max_slotting_depth: 0.10        # DRAFT depth per pass (inches) - VERIFY semantics
+        peck_drill_depth: 0.05          # Peck depth for G83 drilling small holes (inches)
+
+        tab_width: 0.25
+        tab_height: 0.15
+
+      aluminum_6061:
+        name: "6061 Aluminum"
+        description: "DRAFT - 18K RPM, ~60 IPM, shallow ramp, test coupon required"
+
+        spindle_speed: 18000
+        feed_rate: 60.0
+        ramp_feed_rate: 40.0
+        plunge_rate: 18.0
+        traverse_rate: 250.0
+        approach_rate: 35.0
+
+        ramp_angle: 4.0
+        ramp_start_clearance: 0.050
+        stepover_percentage: 0.25
+        helix_radius_multiplier: 0.5
+        max_slotting_depth: 0.06        # DRAFT depth per pass (inches) - VERIFY semantics
+        peck_drill_depth: 0.03          # Peck depth for G83 drilling small holes (inches)
+
+        tab_width: 0.25
+        tab_height: 0.15
+
+      polycarbonate:
+        name: "Polycarbonate"
+        description: "DRAFT - 18K RPM, ~85 IPM, keep moving to avoid melting, test coupon required"
+
+        spindle_speed: 18000
+        feed_rate: 85.0
+        ramp_feed_rate: 55.0
+        plunge_rate: 25.0
+        traverse_rate: 300.0
+        approach_rate: 50.0
+
+        ramp_angle: 20.0
+        ramp_start_clearance: 0.100
+        stepover_percentage: 0.55
+        helix_radius_multiplier: 0.75
+        max_slotting_depth: 0.10        # DRAFT depth per pass (inches) - VERIFY semantics
+        peck_drill_depth: 0.05          # Peck depth for G83 drilling small holes (inches)
+
+        tab_width: 0.25
+        tab_height: 0.15
+
+      srpp:
+        name: "SRPP"
+        description: "DRAFT - treated like polypropylene: 18K RPM, ~70 IPM, test coupon required"
+
+        spindle_speed: 18000
+        feed_rate: 70.0
+        ramp_feed_rate: 45.0
+        plunge_rate: 20.0
+        traverse_rate: 300.0
+        approach_rate: 50.0
+
+        ramp_angle: 15.0
+        ramp_start_clearance: 0.100
+        stepover_percentage: 0.50
+        helix_radius_multiplier: 0.65
+        max_slotting_depth: 0.08        # DRAFT depth per pass (inches) - VERIFY semantics
+        peck_drill_depth: 0.04          # Peck depth for G83 drilling small holes (inches)
+
+        tab_width: 0.25
+        tab_height: 0.15
+
+    # Integrations (Google Drive, etc.)
+    integrations:
+      google_drive:
+        enabled: false
+        # folder_id: "your_folder_id_here"  # Get from Drive folder URL
+
+# =============================================================================
