@@ -1,0 +1,80 @@
+import { EncryptJWT, jwtDecrypt } from "jose";
+
+const dash = "https://dash.frc7790.com";
+const cam = "https://cam.frc7790.com";
+const cookieName = "__Host-baywatch";
+const cookie = (req, name) => req.headers.get("cookie")?.split(/;\s*/).find(c => c.startsWith(name + "="))?.slice(name.length + 1);
+const deny = () => new Response("Sign in through the team dashboard.", { status: 403 });
+const html = (body, policy) => new Response(body, { headers: {
+  "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+  "Content-Security-Policy": "default-src 'none'; " + policy,
+  "Referrer-Policy": "origin"
+}});
+
+// Match LearnFRC's session lookup, including approval and logout on every request.
+// Dashboard cookies stay on dash. Only an encrypted, short-lived grant crosses hosts.
+async function member(env, id) {
+  return env.DASHBOARD.prepare(
+    "SELECT a.id FROM sessions s JOIN accounts a ON a.id=s.account_id " +
+    "WHERE s.id=? AND s.expires_at>? AND a.status='approved' " +
+    "AND (a.google_subject IS NOT NULL OR a.secondary_google_subject IS NOT NULL)"
+  ).bind(id, new Date().toISOString()).first();
+}
+
+async function seal(key, sid, audience, duration) {
+  return new EncryptJWT({ sid }).setProtectedHeader({ alg: "dir", enc: "A256GCM" })
+    .setIssuer(dash).setAudience(audience).setExpirationTime(duration).encrypt(key);
+}
+async function open(key, value, audience) {
+  if (!value) return null;
+  try {
+    return (await jwtDecrypt(value, key, { issuer: dash, audience, keyManagementAlgorithms: ["dir"],
+      contentEncryptionAlgorithms: ["A256GCM"] })).payload.sid;
+  } catch { return null; }
+}
+
+export async function gate(request, env, forward) {
+  const url = new URL(request.url);
+  if (!env.CAM_LOGIN_KEY || env.CAM_LOGIN_KEY.length < 32) return deny();
+  const key = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.CAM_LOGIN_KEY)));
+  if (url.origin === dash) {
+    if (url.pathname !== "/cam-login" || request.method !== "GET" || cookie(request, "learnfrc_kiosk")) return deny();
+    const token = cookie(request, "learnfrc_google_session");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token || ""));
+    const sid = "google:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    if (!token || !await member(env, sid)) {
+      return html('<p><a href="/login" target="_blank" rel="noopener">Sign in to Dashboard</a>, then return here and <a href="/cam-login">continue to CAM</a>.</p>', "frame-ancestors 'none'");
+    }
+    const ticket = await seal(key, sid, "handoff", "60s");
+    return html('<form method="post" action="' + cam + '/session/dashboard"><input type="hidden" name="ticket" value="' + ticket + '"><button>Open Baywatch CAM</button></form>',
+      "frame-ancestors 'none'; form-action " + cam);
+  }
+  if (url.origin !== cam) return deny();
+  if (url.pathname === "/session/dashboard") {
+    if (request.method !== "POST" || request.headers.get("origin") !== dash) return deny();
+    const sid = await open(key, (await request.formData()).get("ticket"), "handoff");
+    if (!sid || !await member(env, sid)) return deny();
+    const value = await seal(key, sid, cam, "8h");
+    return new Response(null, {status: 303, headers: {Location: cam + "/app", "Cache-Control": "no-store",
+      "Set-Cookie": cookieName + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=28800"}});
+  }
+  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== cam) return deny();
+  const sid = await open(key, cookie(request, cookieName), cam);
+  const actor = sid && await member(env, sid);
+  if (!actor) {
+    if (["/", "/app"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
+    if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
+      return html('<a href="' + dash + '/cam-login" target="_blank" rel="noopener">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
+    }
+    return deny();
+  }
+  const headers = new Headers(request.headers);
+  for (const h of ["authorization","cookie","x-forwarded-host","x-forwarded-proto","x-cam-account","x-cam-key"]) headers.delete(h);
+  const session = cookie(request, "session");
+  if (session) headers.set("Cookie", "session=" + session);
+  headers.set("X-Cam-Account", String(actor.id));
+  headers.set("X-Cam-Key", env.CAM_ORIGIN_KEY);
+  headers.set("X-Forwarded-Proto", "https");
+  headers.set("X-Forwarded-Host", url.host);
+  return forward(new Request(request, { headers, redirect: "manual" }));
+}

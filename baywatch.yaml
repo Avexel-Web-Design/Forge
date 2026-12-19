@@ -54,7 +54,7 @@ machines:
 
       home_corner: {x: negative, y: positive}
       usable_z_above_spoilboard: null
-      spindle_power_kw: null
+      spindle_power_kw: 2.2
       # No end-of-job machine-coordinate park until a position is verified.
 
       # Coordinate systems

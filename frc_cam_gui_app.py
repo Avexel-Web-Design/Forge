@@ -354,10 +354,20 @@ def normalize_material(material):
 
 @app.before_request
 def baywatch_access():
-    if request.remote_addr not in ('127.0.0.1', '::1'):
+    hosted = os.getenv('BAYWATCH_HOSTED') == '1'
+    if hosted:
+        key = os.getenv('CAM_ORIGIN_KEY')
+        actor = request.headers.get('X-Cam-Account', '')
+        if (not key or not actor.isdecimal() or not os.getenv('FLASK_SECRET_KEY')
+                or not secrets.compare_digest(request.headers.get('X-Cam-Key', ''), key)):
+            return jsonify(error='Dashboard login required'), 403
+        if session.get('dashboard_actor') != actor:
+            session.clear()
+            session['dashboard_actor'] = actor
+    elif request.remote_addr not in ('127.0.0.1', '::1') or request.host.partition(':')[0] not in ('localhost', '127.0.0.1') and not request.host.startswith('[::1]'):
         return jsonify(error='Local installation only'), 403
     if request.path == '/onshape/auth' and not all(os.getenv(k) for k in
-            ('ONSHAPE_CLIENT_ID', 'ONSHAPE_CLIENT_SECRET', 'BASE_URL', 'BAYWATCH_ROSTER')):
+            ('ONSHAPE_CLIENT_ID', 'ONSHAPE_CLIENT_SECRET', 'BASE_URL')):
         return jsonify(error='Mentor OAuth registration required'), 503
     if request.path in ('/process', '/session/config', '/config/refresh') or request.path.startswith(('/debug', '/drive')):
         return jsonify(error='Disabled in Baywatch flat-sheet mode'), 403
@@ -1616,7 +1626,7 @@ def onshape_oauth_callback():
 
         # Verify state (CSRF protection)
         expected_state = session.get('onshape_oauth_state')
-        if state != expected_state:
+        if not expected_state or state != expected_state:
             return "Authorization failed: Invalid state", 400
 
         # Exchange code for access token
@@ -1629,7 +1639,7 @@ def onshape_oauth_callback():
         user = client.get_user_session_info() or {}
         email = (user.get('email') or '').strip().lower()
         roster = {entry.strip().lower() for entry in os.getenv('BAYWATCH_ROSTER', '').split(',')}
-        if not email or email not in roster:
+        if not email or (not session.get('dashboard_actor') and email not in roster):
             return 'Classroom membership required', 403
         session_manager.create_session(get_current_user_id(), client)
         session['onshape_authenticated'] = True

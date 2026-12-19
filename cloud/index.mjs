@@ -1,0 +1,55 @@
+import { Container, getContainer } from "@cloudflare/containers";
+import { gate } from "./access.mjs";
+
+export class Cam extends Container {
+  defaultPort = 8080;
+  sleepAfter = "30m";
+  envVars = {BAYWATCH_BUDGET: "http://budget.internal", ...Object.fromEntries(["CAM_ORIGIN_KEY", "FLASK_SECRET_KEY", "ONSHAPE_CLIENT_ID",
+    "ONSHAPE_CLIENT_SECRET"].filter(k => this.env[k]).map(k => [k, this.env[k]]))};
+}
+
+// Assign through the base class setter that registers the egress handler.
+Cam.outboundByHost = {
+  "budget.internal": (req, env) => env.BUDGET.getByName("team-7790").fetch(req)
+};
+
+export default {
+  fetch(request, env) {
+    if (!env.CAM_ORIGIN_KEY || !env.FLASK_SECRET_KEY) return new Response("Not configured", {status: 503});
+    return gate(request, env, req => getContainer(env.CAM, "team-7790").fetch(req));
+  }
+};
+
+// Only the container's intercepted outbound requests reach this object. No
+// public route exposes team CAD or gives the Python process dashboard D1 access.
+export { ContainerProxy } from "@cloudflare/containers";
+import { DurableObject } from "cloudflare:workers";
+
+export class Budget extends DurableObject {
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    const storage = this.ctx.storage;
+    if (path === "/usage") {
+      const key = "usage:" + new Date().getUTCFullYear();
+      const count = await storage.get(key) || 0;
+      if (request.method === "POST") await storage.put(key, count + 1);
+      return Response.json(count);
+    }
+    if (!/^\/[a-f0-9]{64}$/.test(path)) return new Response(null, {status: 400});
+    // Immutable blobs can exceed a single storage value. Publish them atomically.
+    if (request.method === "PUT") {
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      const chunk = 100_000;
+      if (!bytes.length || bytes.length > 8_000_000) return new Response(null, {status: 204});
+      const entries = {[path]: Math.ceil(bytes.length / chunk)};
+      for (let i = 0; i < entries[path]; i++) entries[path + ":" + i] = bytes.slice(i * chunk, (i + 1) * chunk);
+      await storage.put(entries);
+      return new Response(null, {status: 204});
+    }
+    const count = await storage.get(path);
+    if (!count) return new Response(null, {status: 404});
+    const keys = Array.from({length: count}, (_, i) => path + ":" + i);
+    const chunks = await storage.get(keys);
+    return new Response(new Blob(keys.map(key => chunks.get(key))));
+  }
+}

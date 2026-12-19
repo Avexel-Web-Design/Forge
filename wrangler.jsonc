@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "baywatch-cam",
+  "account_id": "9eb2fa13726b8f930f8755e0e4b50ad5",
+  "main": "cloud/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {"pattern": "cam.frc7790.com", "custom_domain": true},
+    {"pattern": "dash.frc7790.com/cam-login", "zone_name": "frc7790.com"}
+  ],
+  "d1_databases": [
+    {"binding": "DASHBOARD", "database_name": "learn-frc-7790", "database_id": "d7d50834-7fa7-4dec-adae-339e0e3a48a3"}
+  ],
+  "containers": [{"class_name": "Cam", "image": "./Dockerfile", "max_instances": 1}],
+  "durable_objects": {"bindings": [{"name": "CAM", "class_name": "Cam"}, {"name":"BUDGET","class_name":"Budget"}]},
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["Cam","Budget"]}]
+}

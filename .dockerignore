@@ -1,0 +1,9 @@
+**
+!requirements.txt
+!*.py
+!baywatch.yaml
+!templates/
+!templates/**
+!static/
+!static/**
+!LICENSE.txt

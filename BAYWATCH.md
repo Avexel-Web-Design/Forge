@@ -15,7 +15,7 @@ Open http://127.0.0.1:7790/app and upload baywatch-coupon.dxf twice. Set thickne
 
 ## Limits before machine use
 
-Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by hand. The router has no programmed end-of-job parking position. Usable Z above the spoilboard and spindle power are unknown. gSender tool changing has not been set up.
+Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by hand. The router has no programmed end-of-job parking position. The spindle is 2.2 kW. Usable Z above the spoilboard is unknown. gSender tool changing has not been set up.
 
 **Simulation only. Downloads contain executable motion, spindle and tool-change commands.** Have a mentor verify the actual spindle, bit models, individual feeds, drill RPM, tool table, macro, travel, clamps, Z clearance and homing. Check gSender's [tool-change passthrough](https://resources.sienci.com/view/gs-tool-changing/) and controller receipt under supervision. Require simulation, controlled air testing and material coupons before production.
 
@@ -23,10 +23,21 @@ G54 XY is the lower-left of the combined part bounds. The cutter extends outside
 
 The server loads baywatch.yaml at startup. Slotting depth is absolute inches per contour pass. Pockets use the inherited clearing strategy. Detail routing selects whole narrow or split pockets and smaller millable circles. It does not rest-machine tight corners in larger pockets. Only .201-inch circles within .0001 inch use the drill. Other circles below .150 inch are rejected. Material feeds are shared across tools until individually qualified.
 
-## Classroom setup still required
+## Cloudflare website
 
-Keep the server on loopback. Before hosting, require classroom authentication at the ingress for every route, including uploads and downloads. A local reverse proxy alone would expose anonymous uploads. Use a private repository independent of the public upstream.
+The target is https://cam.frc7790.com. Keep the development server on loopback. The Worker handles only the exact /cam-login route on dash.frc7790.com and the CAM hostname. It uses the LearnFRC account and D1 binding from the dashboard project. Avoid the older database with the same name in Avexel.
 
-A classroom admin must register a private OAuth app with a Part Studio Element Right Panel at /onshape/element-panel and redirect /onshape/oauth/callback. Supply documentId, workspaceId, elementId, versionId and microversionId through Onshape's supported context placeholders. Configure BASE_URL, ONSHAPE_CLIENT_ID, ONSHAPE_CLIENT_SECRET, FLASK_SECRET_KEY, EMBED_COOKIES=1 and BAYWATCH_ROSTER (comma-separated Onshape emails) on the host. Keep credentials out of Git.
+The login page checks the existing Dashboard cookie, rejects kiosk sessions and hands off an encrypted 60-second ticket by form POST. CAM gets an eight-hour cookie. Membership and Dashboard session expiry are checked on every request. Only approved members can reach the Python container. Opening the Onshape panel may require first opening CAM in a new tab. Browsers blocking third-party cookies can prevent panel sign-in.
 
-Use only documents shared with the whole roster. Immutable version and microversion geometry is shared across the installation. Live workspaces without a fresh revision identifier bypass cache. The SQLite store under BAYWATCH_DATA (default ~/.local/share/baywatch-cam) contains CAD data. Protect it accordingly. The header shows this installation's successful API calls by calendar year on page load and warns at 80% of 2,500. It cannot see other classroom apps or the company's actual renewal date.
+Run `npm ci` and `npm test`. Verify the account, Workers plan, Containers availability and both routes before publishing. Provision independent random Worker secrets CAM_LOGIN_KEY, CAM_ORIGIN_KEY and FLASK_SECRET_KEY (each at least 32 random bytes encoded as hex). Use `npx wrangler secret put NAME` or the Cloudflare dashboard. Run `npm run deploy` with a Docker-compatible builder. Confirm guest denial, approved sign-in, a DXF download and logout before inviting students. The Python origin must stay private. A container restart invalidates temporary download links.
+
+## Onshape registration
+
+Register **Baywatch CAM** as a private classroom app. Configure read-only document and identity permissions, then assign it to the team. Use an Element Right Panel extension for Part Studios.
+
+- OAuth redirect: `https://cam.frc7790.com/onshape/oauth/callback`
+- Panel URL: `https://cam.frc7790.com/onshape/element-panel?documentId={$documentId}&workspaceId={$workspaceId}&elementId={$elementId}&versionId={$versionId}&microversionId={$microversionId}`
+
+Set ONSHAPE_CLIENT_ID and ONSHAPE_CLIENT_SECRET as Worker secrets and restart the container. Never put credentials in Git. The dashboard controls website access. Onshape authorization is separate and needed only to import a face.
+
+Use only documents shared with the entire team. Version and microversion geometry is shared across the installation. Live workspaces without a fresh revision identifier bypass cache. The hosted cache and call count live in a separate Durable Object. Local data stays under BAYWATCH_DATA (default ~/.local/share/baywatch-cam). The header shows successful calls by calendar year on page load and warns at 80% of 2,500. It cannot see other classroom apps or the actual company renewal date.

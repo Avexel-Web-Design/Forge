@@ -85,3 +85,42 @@ def test_team_machine_setup():
     assert not MACHINE['tool_changer']['gsender_passthrough_verified']
     assert not _active_team_config().remove_tabs
     assert _active_team_config().park_position is None
+
+
+def test_hosted_origin_gate(monkeypatch):
+    monkeypatch.setenv('BAYWATCH_HOSTED', '1')
+    monkeypatch.setenv('FLASK_SECRET_KEY', 'fixture')
+    monkeypatch.setenv('CAM_ORIGIN_KEY', 'test-key')
+    client = app.test_client()
+    assert client.get('/app').status_code == 403
+    headers = {'X-Cam-Key': 'test-key', 'X-Cam-Account': '42'}
+    assert client.get('/app', headers=headers).status_code == 200
+    with client.session_transaction() as session:
+        session['onshape_tokens'] = {'access_token': 'test'}
+    headers['X-Cam-Account'] = '43'
+    assert client.get('/app', headers=headers).status_code == 200
+    with client.session_transaction() as session:
+        assert 'onshape_tokens' not in session
+
+
+def test_hosted_budget(monkeypatch):
+    import onshape_budget
+    from unittest.mock import Mock
+
+    store = {}
+    def remote(method, path, data=None):
+        if method == 'POST':
+            store[path] = store.get(path, 0) + 1
+        elif method == 'PUT':
+            store[path] = data
+        return store.get(path)
+
+    monkeypatch.setattr(onshape_budget, 'REMOTE', 'http://budget.internal')
+    monkeypatch.setattr(onshape_budget, 'remote', remote)
+    client = Mock(API_BASE='https://example.invalid')
+    send = Mock(return_value=Mock(status_code=200, content=b'DXF'))
+    for face in ['a', 'a', 'b']:
+        response = onshape_budget.request(client, 'POST', '/documents/d/doc/m/rev/e/el/exportinternal',
+                                          send, {'json': {'partIds': face}})
+        assert response.content == b'DXF'
+    assert send.call_count == onshape_budget.usage() == 2
