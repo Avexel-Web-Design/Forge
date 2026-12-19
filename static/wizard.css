@@ -1,16 +1,19 @@
+@font-face { font-family: Poppins; src: url(fonts/poppins.woff2); font-display: swap; }
+@font-face { font-family: Poppins; font-weight: 600; src: url(fonts/poppins-semibold.woff2); font-display: swap; }
+@font-face { font-family: "Space Grotesk"; font-weight: 300 700; src: url(fonts/space-grotesk.woff2); font-display: swap; }
 :root {
-  --bg: #0f1419;
-  --panel: #1a212b;
-  --panel-2: #232c38;
-  --ink: #e6edf3;
-  --muted: #9aa7b4;
-  --accent: #2f81f7;
-  --accent-ink: #fff;
+  --bg: #000000;
+  --panel: #0a0a0b;
+  --panel-2: #171717;
+  --ink: #f5f5f5;
+  --muted: #a3a3a3;
+  --accent: #ff6b00;
+  --accent-ink: #000;
   --danger: #f85149;
   --ok: #3fb950;
-  --line: #30363d;
-  --canvas-bg: #11161d;      /* 2D layout / 3D viewer background */
-  --canvas-grid: #30363d;
+  --line: #242424;
+  --canvas-bg: #000000;      /* 2D layout / 3D viewer background */
+  --canvas-grid: #242424;
 }
 
 /* Light theme — tied to Onshape's theme (?theme=light|dark) or standalone default. */
@@ -20,7 +23,7 @@
   --panel-2: #eef1f4;
   --ink: #1f2328;
   --muted: #5a6570;
-  --accent: #2f81f7;
+  --accent: #b34700;
   --accent-ink: #ffffff;
   --danger: #d1242f;
   --ok: #1a7f37;
@@ -37,7 +40,7 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--ink);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font: 14px/1.45 Poppins, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 #wizard {
@@ -77,7 +80,7 @@ html, body {
    sequence, not done/active state, so they never renumber as you advance. */
 #stepbar li::before { content: attr(data-num) ". "; opacity: 0.65; }
 #stepbar li[hidden] { display: none; }
-#stepbar li:hover { background: #2c3644; color: var(--ink); }
+#stepbar li:hover { background: #292929; color: var(--ink); }
 #stepbar li:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 #stepbar li.done { color: var(--ok); }
 #stepbar li.done::after { content: " \2713"; }  /* completed check, kept separate from the number */
@@ -125,7 +128,7 @@ html, body {
   overflow: auto;            /* quadrant content scrolls within its cell */
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 16px;
   background: var(--panel);
 }
 #wizard.grid .step[data-step="setup"]   { grid-column: 1; grid-row: 1; }
@@ -134,7 +137,7 @@ html, body {
 #wizard.grid .step[data-step="preview"] { grid-column: 2; grid-row: 2; }
 #wizard.grid .step.current {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent) inset;
+  box-shadow: 0 0 0 1px rgba(255,107,0,.12);
 }
 /* Narrow full-page widths: fall back to a single column, all steps still shown. */
 @media (max-width: 900px) {
@@ -157,14 +160,14 @@ input[type="number"], input[type="text"], input[type="url"], select {
   padding: 8px;
   background: var(--panel-2);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--ink);
   font: inherit;
 }
 input.invalid { border-color: var(--danger); }
 .field.inline input[type="number"], .field.inline input[type="text"] { width: 90px; }
 
-fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .radio { display: block; color: var(--ink); margin: 4px 0; font-size: 13px; }
 /* The explicit display above beats the UA [hidden] rule, so hiding a .radio via
    the hidden attribute needs this (e.g. 2.5D mode is hidden in upload mode). */
@@ -178,7 +181,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   background: var(--panel-2);
   color: var(--ink);
   padding: 8px 14px;
-  border-radius: 6px;
+  border-radius: 8px;
   font: inherit;
   cursor: pointer;
 }
@@ -213,7 +216,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   gap: 10px;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   margin-bottom: 8px;
   background: var(--panel);
 }
@@ -232,7 +235,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   padding: 8px 10px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   margin-bottom: 8px;
 }
 #layout-info strong { color: var(--ink); }
@@ -243,7 +246,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   height: auto;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   touch-action: none;
 }
 
@@ -287,7 +290,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   min-width: 200px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
   z-index: 200;
 }
@@ -343,7 +346,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   height: 320px;
   background: var(--canvas-bg);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 }
 #gcode-canvas { display: block; width: 100%; height: 100%; }
@@ -386,7 +389,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   text-align: center;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 16px;
   padding: 24px;
 }
 .connect-card h2 { margin: 0 0 10px; }
@@ -402,9 +405,24 @@ fieldset.field { border: 1px solid var(--line); border-radius: 6px; padding: 8px
   overflow: auto;
   background: rgba(0,0,0,0.85);
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 6px 8px;
   font-size: 11px;
   z-index: 9999;
 }
 #debug-overlay pre { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; }
+
+#wiz-header { background: var(--bg); }
+.brand, .step h2 { font-family: "Space Grotesk", sans-serif; }
+.brand { display: flex; align-items: center; gap: 10px; text-transform: uppercase; letter-spacing: .05em; }
+.brand img { object-fit: contain; }
+.brand b, .step [role="alert"] strong { color: var(--accent); }
+.brand small { color: var(--muted); border-left: 1px solid var(--line); padding-left: 10px; }
+.step [role="alert"] { background: rgba(255,107,0,.1); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.btn.primary { font-weight: 600; }
+input { accent-color: var(--accent); }
+@media (min-width: 900px) {
+  #wiz-header { display: flex; gap: 20px; align-items: center; min-height: 56px; }
+  #stepbar { margin: 0 0 0 auto; }
+  .config-info { margin: 0; }
+}

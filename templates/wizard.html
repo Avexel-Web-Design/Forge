@@ -3,13 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard">
         <header id="wiz-header">
-            <div class="brand">Baywatch CAM · 7790</div>
+            <div class="brand"><img src="/static/baywatch.webp" width="32" height="32" alt=""><span>Baywatch <b>CAM</b></span><small>7790</small></div>
             <div class="config-info">
                 <p class="config-status">AltMill MK2 · Onshape calls this year {{ api_calls }} / ~{{ api_limit }}</p>
                 {% if api_calls >= api_limit * 0.8 %}<strong role="alert">API budget low. Use DXF upload.</strong>{% endif %}
@@ -41,7 +42,7 @@
                 </label>
                 {% endif %}
 
-                <p role="alert"><strong>AltMill MK2 · Simulation only</strong><br>Draft feeds and ATC. Verify tools, offsets and M6 passthrough before air testing. Z0 is the spoilboard. Tabs stay attached.</p>
+                <p role="alert"><strong>Simulation only</strong><br>gSender tool changes are not set up. Feeds and Z clearance are unverified. Keep downloads off the machine.</p>
                 <fieldset hidden>
                     <legend>Mode</legend>
                     <label class="radio"><input type="radio" name="mode" value="2d" checked> 2D — flat plate (one or more parts)</label>
@@ -50,11 +51,12 @@
                 </fieldset>
 
                 <label class="field">
-                    <span>T2 perimeter and interiors · T1 ⅛″ detail · T3 .201″ drill</span>
+                    <span>Sienci single-flute endmills · T1 ⅛″ detail · T2 ¼″ perimeter and interiors</span>
                     <input type="text" readonly id="f-tool" inputmode="text" autocomplete="off" spellcheck="false"
                            placeholder='e.g. 0.157" or 4mm' value="{{ default_tool_diameter_text }}">
                 </label>
 
+                <p class="hint">T3 · .201″ drill &nbsp; / &nbsp; Z0 at spoilboard &nbsp; / &nbsp; Remove tabs by hand</p>
                 <label class="field" id="material-field">
                     <span>Material</span>
                     <select id="f-material">

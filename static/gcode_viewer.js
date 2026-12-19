@@ -89,7 +89,7 @@
   GcodeViewer.prototype._themeColors = function () {
     var light = document.documentElement.getAttribute('data-theme') === 'light';
     return light ? { bg: 0xf2f4f7, grid1: 0xc7cfd8, grid2: 0xdde3ea }
-                 : { bg: 0x0a0e14, grid1: 0x30363d, grid2: 0x1e2632 };
+                 : { bg: 0x000000, grid1: 0x242424, grid2: 0x171717 };
   };
 
   GcodeViewer.prototype.setTheme = function () {

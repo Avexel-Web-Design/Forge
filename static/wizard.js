@@ -554,7 +554,7 @@
     var d = ringPath(part.outline);
     var holes = (part.holes || []).map(function (h) { var m = map(h.cx, h.cy); return '<circle cx="' + m[0].toFixed(1) + '" cy="' + m[1].toFixed(1) + '" r="' + Math.max(1, h.r * scale).toFixed(1) + '" fill="none" stroke="#9aa7b4"/>'; }).join('');
     var inner = (part.inner || []).map(function (ring) { return '<path d="' + ringPath(ring) + '" fill="none" stroke="#9aa7b4" stroke-width="1"/>'; }).join('');
-    return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '"><path d="' + d + '" fill="none" stroke="#2f81f7" stroke-width="1.5"/>' + inner + holes + '</svg>';
+    return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '"><path d="' + d + '" fill="none" stroke="var(--accent)" stroke-width="1.5"/>' + inner + holes + '</svg>';
   }
 
   function renderParts() {
@@ -785,7 +785,7 @@
       ink: cssVar('--ink') || '#e6edf3',
       muted: cssVar('--muted') || '#9aa7b4',
       danger: cssVar('--danger') || '#f85149',
-      accent: cssVar('--accent') || '#2f81f7',
+      accent: cssVar('--accent') || '#ff6b00',
       ok: cssVar('--ok') || '#3fb950',
     };
 
@@ -813,7 +813,7 @@
         if (i) ctx.lineTo(pc[0], pc[1]); else ctx.moveTo(pc[0], pc[1]);
       });
       ctx.closePath();
-      ctx.fillStyle = invalid ? 'rgba(248,81,73,0.18)' : (selected ? 'rgba(47,129,247,0.22)' : 'rgba(154,167,180,0.12)');
+      ctx.fillStyle = invalid ? 'rgba(248,81,73,0.18)' : (selected ? 'rgba(255,107,0,0.22)' : 'rgba(154,167,180,0.12)');
       ctx.fill();
       ctx.strokeStyle = invalid ? col.danger : (selected ? col.accent : col.muted);
       ctx.lineWidth = selected ? 2 : 1;
@@ -840,7 +840,7 @@
     if (selBox) {
       var a2 = worldToCanvas(selBox.minX, selBox.minY), b2 = worldToCanvas(selBox.maxX, selBox.maxY);
       ctx.save();
-      ctx.strokeStyle = '#2f81f7'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = col.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
       ctx.strokeRect(Math.min(a2[0], b2[0]), Math.min(a2[1], b2[1]), Math.abs(b2[0] - a2[0]), Math.abs(b2[1] - a2[1]));
       ctx.setLineDash([]);
       var hg = selectionHandle(selBox);

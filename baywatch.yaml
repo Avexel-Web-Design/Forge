@@ -44,9 +44,6 @@ machines:
     machine:
       name: "AltMill MK2 4x4"
       manufacturer: "Sienci Labs"
-      # TODO (fork): "grblHAL" is NOT one of stock PenguinCAM's known
-      # controller strings (Mach3/Mach4/LinuxCNC). The fork needs a grblHAL
-      # dialect (M6 handling, G43/G43.1 tool-length offsets, spindle codes).
       controller: "grblHAL"
 
       # Machine work envelope (inches) - Sienci spec working area
@@ -55,14 +52,10 @@ machines:
         y_max: 49.0
         z_max: 5.5        # VERIFY: usable Z above spoilboard with your tool lengths
 
-      # Park position (machine coordinates for safe part access)
-      # VERIFY on machine: grblHAL machine coords start at home (0,0,top).
-      # Front-left + Z fully up is the safe-adjacent staging spot. Confirm
-      # homing corner/orientation on YOUR machine before trusting this.
-      unverified_park_position:
-        x: 1.0
-        y: 1.0
-        z: 0.0
+      home_corner: {x: negative, y: positive}
+      usable_z_above_spoilboard: null
+      spindle_power_kw: null
+      # No end-of-job machine-coordinate park until a position is verified.
 
       # Coordinate systems
       standard_work_offset: "G54"       # Work offset for standard operations
@@ -85,20 +78,21 @@ machines:
       # How tool changes are triggered in generated G-code
       trigger: "M6"                     # grblHAL TC macro invokes RapidChange cycle
 
-      # Tool table. Flute counts marked VERIFY - check the actual bits.
+      gsender_passthrough_verified: false
+      # Sienci single-flute cutters. Exact product IDs still unknown.
       tools:
         - number: 1
-          name: "1/8in endmill"
+          name: "Sienci 1/8in single-flute endmill"
           type: "endmill"
           diameter: 0.125
-          flutes: 2                     # VERIFY
+          flutes: 1
           use_for: "detail pockets, tight radii, small features"
 
         - number: 2
-          name: "1/4in endmill"
+          name: "Sienci 1/4in single-flute endmill"
           type: "endmill"
           diameter: 0.25
-          flutes: 2                     # VERIFY
+          flutes: 1
           use_for: "pockets, contours, perimeter"
 
         - number: 3
@@ -135,7 +129,7 @@ machines:
         enabled: true                   # Whether to use tabs at all
         width: 0.25                     # Default tab width (inches)
         height: 0.15                    # Default tab height (inches)
-        remove_tabs: false               # Automatically remove tabs at end of job
+        remove_tabs: false               # Team removes tabs by hand
 
       # Hole detection
       holes:

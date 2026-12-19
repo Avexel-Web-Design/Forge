@@ -15,7 +15,9 @@ Open http://127.0.0.1:7790/app and upload baywatch-coupon.dxf twice. Set thickne
 
 ## Limits before machine use
 
-**Simulation only. Downloads contain executable motion, spindle and tool-change commands.** Have a mentor verify the actual spindle, bit models, flute counts, individual feeds, drill RPM, tool table, macro, travel, clamps, Z clearance and homing. Check gSender's [tool-change passthrough](https://resources.sienci.com/view/gs-tool-changing/) and controller receipt under supervision. Require simulation, controlled air testing and material coupons before production.
+Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by hand. The router has no programmed end-of-job parking position. Usable Z above the spoilboard and spindle power are unknown. gSender tool changing has not been set up.
+
+**Simulation only. Downloads contain executable motion, spindle and tool-change commands.** Have a mentor verify the actual spindle, bit models, individual feeds, drill RPM, tool table, macro, travel, clamps, Z clearance and homing. Check gSender's [tool-change passthrough](https://resources.sienci.com/view/gs-tool-changing/) and controller receipt under supervision. Require simulation, controlled air testing and material coupons before production.
 
 G54 XY is the lower-left of the combined part bounds. The cutter extends outside those bounds. Allow extra stock, work offset and fixture clearance. Z zero is the spoilboard. The draft specifies 0.008 inch overcut. Parking and automatic tab removal are off. The firmware macro owns length compensation. No G43 or G49 is sent.
 

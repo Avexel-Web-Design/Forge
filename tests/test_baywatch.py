@@ -74,3 +74,14 @@ def test_geometry_cache_and_usage(tmp_path, monkeypatch):
         assert client.export_face_to_dxf('doc', workspace, 'el', 'face', microversion_id=revision) == b'DXF'
     assert len(sent) == onshape_budget.usage() == 8
     assert all(path.endswith(('/bodydetails', '/exportinternal')) for path in sent)
+
+
+def test_team_machine_setup():
+    from baywatch import MACHINE, TOOLS
+    from frc_cam_gui_app import _active_team_config
+
+    assert [TOOLS[n]['flutes'] for n in (1, 2)] == [1, 1]
+    assert MACHINE['machine']['home_corner'] == {'x': 'negative', 'y': 'positive'}
+    assert not MACHINE['tool_changer']['gsender_passthrough_verified']
+    assert not _active_team_config().remove_tabs
+    assert _active_team_config().park_position is None
