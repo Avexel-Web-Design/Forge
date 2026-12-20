@@ -671,11 +671,17 @@ app.add_url_rule('/api/machine', view_func=machine_settings.machine_api, methods
 @app.route('/preview')
 @app.route('/')
 def index():
-    """Serve the standalone DXF wizard. The browser keeps the job between steps."""
-    return render_template('wizard.html', source='upload', authenticated=True,
+    """Keep the library independent of editor initialization and WebGL assets."""
+    local_editor = request.args.get('local') and not os.environ.get('BAYWATCH_HOSTED')
+    if request.path != '/settings' and not request.args.get('project') and not local_editor:
+        response = make_response(render_template('projects.html'))
+    else:
+        response = make_response(render_template('wizard.html', source='upload', authenticated=True,
                            onshape_ctx={}, theme='dark',
                            turnstile_sitekey=TURNSTILE_SITE_KEY,
-                           **_app_template_context(force_defaults=True))
+                           **_app_template_context(force_defaults=True)))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 @app.route('/app/parts')

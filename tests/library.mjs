@@ -9,7 +9,9 @@ try {
   page.setDefaultTimeout(5500);
   page.on('pageerror',console.error);
   await connectProjects(page,store);
-  await page.goto('http://127.0.0.1:7790/');
+  const home = await page.goto('http://127.0.0.1:7790/');
+  assert.match(home.headers()['cache-control'], /no-store/);
+  assert.equal(await page.locator('#wizard').count(), 0);
   await page.click('#add-folder');
   await page.fill('#entry-name','Robot');
   await page.click('#new-entry .primary');

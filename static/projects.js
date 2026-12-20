@@ -40,7 +40,7 @@ window.teamProjects = async function ({snapshot, restore}) {
   }
   const library = $('library');
   const wizard = $('wizard');
-  wizard.hidden = true;
+  if (wizard) wizard.hidden = true;
   library.hidden = false;
   report(id ? 'Opening project…' : 'Loading projects…');
   let catalog;
@@ -54,8 +54,7 @@ window.teamProjects = async function ({snapshot, restore}) {
     button($('projects'), 'Reload library', () => location.assign('/'));
     if (!id && ['localhost','127.0.0.1'].includes(location.hostname)) {
       button($('projects'), 'Open local editor without saving', () => {
-        library.hidden = true;
-        wizard.hidden = false;
+        location.assign('/?local=1');
       });
     }
   }
@@ -239,3 +238,7 @@ window.teamProjects = async function ({snapshot, restore}) {
     $('open-latest').onclick = () => location.reload();
   }
 };
+
+if (document.body.dataset.source === 'library') {
+  window.teamProjects({snapshot: () => ({parts:[]})});
+}

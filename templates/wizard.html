@@ -5,29 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='library1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='library2') }}">
 </head>
 <body data-source="{{ source }}">
-    {% if source == 'upload' %}
-    <main id="library" hidden>
-        <div class="project-line"><h1>Team projects</h1><a href="/settings">Machine settings</a></div>
-        <div class="project-line">
-            <input id="project-search" type="search" placeholder="Search projects and folders" aria-label="Search projects and folders">
-            <button class="btn" id="add-folder">New folder</button>
-            <button class="btn primary" id="add-project">New project</button>
-        </div>
-        <form id="new-entry" hidden>
-            <input id="entry-name" required maxlength="100">
-            <select id="entry-folder" aria-label="Folder"></select>
-            <button class="btn primary">Create</button>
-            <button class="btn" type="button" id="cancel-entry">Cancel</button>
-        </form>
-        <p id="library-status" role="status"></p>
-        <nav id="folders" aria-label="Project folders"></nav>
-        <div id="projects"></div>
-    </main>
+    {% if source == 'upload' and request.path != '/settings' and request.args.get('project') %}
+    {% include 'project-list.html' %}
     {% endif %}
-    <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
+    <div id="wizard"{% if (source == "onshape" and not authenticated) or (source == "upload" and request.path != "/settings" and request.args.get("project")) %} hidden{% endif %}>
         <main id="wiz-body">
             <button type="button" id="machine-link" aria-label="Machine settings">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
@@ -358,7 +342,7 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='library1') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='library1') }}"></script>
+    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='library2') }}"></script>{% endif %}
+    <script src="{{ url_for('static', filename='wizard.js', v='library2') }}"></script>
 </body>
 </html>

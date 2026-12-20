@@ -2319,15 +2319,15 @@
       establishUploadSession();
     }
     gotoStep(firstPage, true);
-    if (state.source === 'upload' && firstPage !== 'settings') {
+    if (state.source === 'upload' && firstPage !== 'settings' && $('#library')) {
       const fields = ['material','thickness','thicknessUnit','tab_spacing','origin','originAnchor','stock','parts'];
       window.teamProjects({
         snapshot: () => ({
           ...Object.fromEntries(fields.map(key => [key,state[key]])), toolOrder: [...toolOrder]
         }),
         restore: data => {
-          for (const key of fields) state[key] = data[key];
-          toolOrder.splice(0,toolOrder.length,...data.toolOrder);
+          for (const key of fields) if (Object.hasOwn(data,key)) state[key] = data[key];
+          if (data.toolOrder) toolOrder.splice(0,toolOrder.length,...data.toolOrder);
           partSeq = Math.max(0,...state.parts.map(p => p.id));
           for (const input of $all('#f-material input')) input.checked = input.value === state.material;
           renderThickness();

@@ -1,0 +1,17 @@
+    <main id="library">
+        <div class="project-line"><h1>Team projects</h1><a href="/settings">Machine settings</a></div>
+        <div class="project-line">
+            <input id="project-search" type="search" placeholder="Search projects and folders" aria-label="Search projects and folders">
+            <button class="btn" id="add-folder">New folder</button>
+            <button class="btn primary" id="add-project">New project</button>
+        </div>
+        <form id="new-entry" hidden>
+            <input id="entry-name" required maxlength="100">
+            <select id="entry-folder" aria-label="Folder"></select>
+            <button class="btn primary">Create</button>
+            <button class="btn" type="button" id="cancel-entry">Cancel</button>
+        </form>
+        <p id="library-status" role="status">Loading projects…</p>
+        <nav id="folders" aria-label="Project folders"></nav>
+        <div id="projects"></div>
+    </main>
