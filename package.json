@@ -3,13 +3,18 @@
     "@cloudflare/containers": "0.3.7",
     "jose": "6.3.1"
   },
-  "devDependencies": {
-    "wrangler": "4.176.0"
-  },
   "name": "baywatch-cam",
   "private": true,
   "scripts": {
     "test": "node --test cloud/*.test.mjs",
-    "deploy": "wrangler deploy"
-  }
+    "deploy": "cf deploy",
+    "build": "cf build",
+    "deploy:podman": "bash cloud/cf-podman.sh deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.0",
+    "cf": "1.2.0",
+    "vite": "8.4.4"
+  },
+  "type": "module"
 }

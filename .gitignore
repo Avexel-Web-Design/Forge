@@ -44,5 +44,5 @@ test_output_*.nc
 tests/__pycache__/
 
 node_modules/
-.wrangler/
+.cloudflare/
 .dev.vars*
