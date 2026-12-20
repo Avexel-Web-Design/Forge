@@ -2470,6 +2470,100 @@
 
   }
 
+
+  /* --------------------------------------------------------- undo / redo */
+  const PROJECT_FIELDS = ['material','thickness','thicknessUnit','tab_spacing','origin','originAnchor','stock','parts'];
+  function projectSnapshot() {
+    return { ...Object.fromEntries(PROJECT_FIELDS.map(key => [key,state[key]])), toolOrder: [...toolOrder] };
+  }
+  function restoreProject(data) {
+    for (const key of PROJECT_FIELDS) if (Object.hasOwn(data,key)) state[key] = data[key];
+    if (data.toolOrder) toolOrder.splice(0,toolOrder.length,...data.toolOrder);
+    partSeq = Math.max(0,...state.parts.map(p => p.id));
+    for (const input of $all('#f-material input')) input.checked = input.value === state.material;
+    renderThickness();
+    renderParts();
+  }
+
+  // Snapshot history of the project state, recorded after each user interaction.
+  // Parts carry File objects, so entries are structured clones; the JSON key
+  // (files become {}) only detects changes.
+  const UNDO_LIMIT = 100;
+  let undoStack = [], redoStack = [], undoKey = null, undoTimer = null;
+  function undoEntry() {
+    const data = projectSnapshot();
+    data.selectedIds = state.selectedIds;
+    return { key: JSON.stringify(data), data: structuredClone(data) };
+  }
+  function resetUndo() {
+    const entry = undoEntry();
+    undoStack = [entry]; redoStack = []; undoKey = entry.key;
+  }
+  function checkpoint() {
+    clearTimeout(undoTimer); undoTimer = null;
+    const entry = undoEntry();
+    if (entry.key === undoKey) return;
+    undoStack.push(entry);
+    if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+    redoStack = []; undoKey = entry.key;
+  }
+  function scheduleCheckpoint() {
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(checkpoint, 0);
+  }
+  function applyEntry(entry) {
+    const data = structuredClone(entry.data);
+    restoreProject(data);
+    state.selectedIds = data.selectedIds.filter(id => state.parts.some(p => p.id === id));
+    undoKey = entry.key;
+    if (state.step === 'layout') drawLayout();
+    if (state.step === 'toolpaths') renderToolpaths();
+    if (state.step === 'preview') gotoStep('preview', true);
+  }
+  function undo() {
+    checkpoint();   // keep any edit not yet recorded
+    if (undoStack.length < 2) return;
+    redoStack.push(undoStack.pop());
+    applyEntry(undoStack[undoStack.length - 1]);
+  }
+  function redo() {
+    checkpoint();
+    if (!redoStack.length) return;
+    const entry = redoStack.pop();
+    undoStack.push(entry);
+    applyEntry(entry);
+  }
+  function bindUndo() {
+    resetUndo();
+    for (const type of ['pointerup','change','keyup','drop']) document.addEventListener(type, scheduleCheckpoint, true);
+    // Catch async changes (e.g. DXF parsing) that finish after the interaction.
+    // Skip mid-drag and mid-typing so those record once, when they end.
+    let pressed = false;
+    document.addEventListener('pointerdown', () => { pressed = true; }, true);
+    document.addEventListener('pointerup', () => { pressed = false; }, true);
+    document.addEventListener('pointercancel', () => { pressed = false; }, true);
+    setInterval(() => {
+      const a = document.activeElement;
+      if (pressed || undoTimer || (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'))) return;
+      checkpoint();
+    }, 1000);
+    document.addEventListener('keydown', e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const isUndo = key === 'z' && !e.shiftKey;
+      const isRedo = key === 'y' || (key === 'z' && e.shiftKey);
+      if (!isUndo && !isRedo) return;
+      // Text fields keep the browser's own undo.
+      const t = e.target;
+      if (t && (t.isContentEditable || t.tagName === 'TEXTAREA' ||
+        (t.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|range|color|file)$/.test(t.type)))) return;
+      if (state.step === 'settings') return;
+      e.preventDefault();
+      if (isUndo) undo(); else redo();
+    });
+  }
+
+
   function init() {
     if (state.source === 'onshape' && !CFG.authenticated) return;
     if (DEBUG) { $('#debug-overlay').hidden = false; }
@@ -2503,20 +2597,14 @@
       establishUploadSession();
     }
     gotoStep(firstPage, true);
+    bindUndo();
     if (state.source === 'upload' && firstPage !== 'settings' && $('#library')) {
-      const fields = ['material','thickness','thicknessUnit','tab_spacing','origin','originAnchor','stock','parts'];
       window.teamProjects({
         preview: () => state.lastResponse,
-        snapshot: () => ({
-          ...Object.fromEntries(fields.map(key => [key,state[key]])), toolOrder: [...toolOrder]
-        }),
+        snapshot: projectSnapshot,
         restore: data => {
-          for (const key of fields) if (Object.hasOwn(data,key)) state[key] = data[key];
-          if (data.toolOrder) toolOrder.splice(0,toolOrder.length,...data.toolOrder);
-          partSeq = Math.max(0,...state.parts.map(p => p.id));
-          for (const input of $all('#f-material input')) input.checked = input.value === state.material;
-          renderThickness();
-          renderParts();
+          restoreProject(data);
+          resetUndo();
           // A refresh keeps its page once the project is loaded, if the job can reach it.
           // Wait until the project editor is shown so the preview can size its viewport.
           if (steps().includes(requestedPage) && requestedPage !== state.step) setTimeout(() => {
