@@ -1837,7 +1837,7 @@
   }
 
   const toolOrder = ['main', 'detail', 'drill'];
-  const toolLabels = {main: '¼″', detail: '⅛″', drill: '.201″ drill'};
+  const toolLabels = {main: '.25″', detail: '.125″', drill: '.201″ drill'};
 
   function renderToolOrder() {
     const row = $('#tool-order');
@@ -2086,7 +2086,7 @@
       const tools = row.querySelector('.tool-choice');
       tools.setAttribute('role', 'group');
       tools.setAttribute('aria-label', label + ' tool');
-      for (const [key, name] of [['detail', '⅛″ endmill'], ['main', '¼″ endmill'], ['drill', '.201″ drill']]) {
+      for (const [key, name] of [['detail', '.125″ endmill'], ['main', '.25″ endmill'], ['drill', '.201″ drill']]) {
         const toolButton = button(tools, name, () => {
           for (const v of editTargets()) {
             if (v.feature.operation !== 'none') v.feature.tool = key;

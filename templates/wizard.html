@@ -165,7 +165,7 @@
                     <fieldset disabled>
                         <legend>Tool changer</legend>
                         <p class="hint">Match tool numbers to the controller. Material limits still apply.</p>
-                        {% for key, name, maximum in [('detail', '⅛″ detail endmill', 0.05), ('main', '¼″ main endmill', 0.1), ('drill', '.201″ drill', 0.05)] %}
+                        {% for key, name, maximum in [('detail', '.125″ detail endmill', 0.05), ('main', '.25″ main endmill', 0.1), ('drill', '.201″ drill', 0.05)] %}
                         <div class="tool-settings">
                             <strong>{{ name }}</strong>
                             <label>Tool number<input name="{{ key }}_slot" type="number" min="1" max="99" step="1" required></label>
@@ -325,6 +325,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='drag1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='decimal1') }}"></script>
 </body>
 </html>
