@@ -164,6 +164,9 @@ def emit(pp, lines, jobs, emit_phase):
                   '(Operations: MULTI-PART JOB - Z0 SPOILBOARD)',
                   f'({pp.material_name} - {pp.material_top:.4f} IN - ATC TIME EXCLUDED)',
                   'M5', 'G20', 'G90', 'G17', 'G94', 'G54'])
+    if hasattr(pp, 'work_origin'):
+        ox, oy = pp.work_origin
+        lines.append(f'(G54 ORIGIN FROM STOCK LOWER LEFT: X{ox:.4f} Y{oy:.4f} IN)')
     active = None
     for group, number in PHASES:
         if not any(job.get(group) for job in jobs):

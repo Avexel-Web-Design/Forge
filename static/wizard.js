@@ -33,6 +33,7 @@
     tubeHeight_text: '1"',
     squareEnd: false,
     cutToLength: false,
+    origin: {x: 0, y: 0},
     stock: {custom: false, width: null, height: null},
     machine: { width: CFG.bed.width || 24, height: CFG.bed.height || 24, name: CFG.machineName || 'Machine' },
     parts: [],            // {id,name,width,height,outline,holes,inner,file,cx,cy,rotation,flipped}
@@ -60,7 +61,7 @@
     'ft': 12, 'foot': 12, 'feet': 12, "'": 12,
     'yd': 36, 'yard': 36, 'yards': 36,
   };
-  function parseLength(text, defaultUnit) {
+  function parseLength(text, defaultUnit, signed = false) {
     if (text == null) return null;
     var s = String(text).trim().toLowerCase();
     var value, rest;
@@ -77,7 +78,7 @@
     var factor = LENGTH_TO_INCH[rest.trim() || defaultUnit || ''];
     if (!isFinite(value) || factor == null) return null;
     var inches = value * factor;
-    return inches > 0 ? inches : null;
+    return Number.isFinite(inches) && (signed || inches > 0) ? inches : null;
   }
 
   // Wire a text input as an Onshape-style length field. Parses units live; on commit a
@@ -273,6 +274,13 @@
     var gap = state.tool_diameter;
     var bbox = combinedBBox();
     var tooBig = false;
+    const invalid = $('#layout-tools .invalid');
+    if (invalid) msgs.push('Enter a valid value for ' + invalid.id.replace('-', ' ') + '.');
+    if (state.stock.custom && (state.stock.width > state.machine.width || state.stock.height > state.machine.height)) {
+      tooBig = true;
+      msgs.push('Maximum stock size is ' + displayLength(state.machine.width) + ' × ' +
+        displayLength(state.machine.height) + ' ' + state.thicknessUnit + '.');
+    }
     if (bbox && (bbox.w > state.machine.width + 1e-6 || bbox.h > state.machine.height + 1e-6)) {
       tooBig = true;
       msgs.push('Parts (' + bbox.w.toFixed(2) + '" x ' + bbox.h.toFixed(2) + '") exceed the machine (' +
@@ -351,9 +359,13 @@
         restackTubeParts();
         state.selectedIds = state.parts.map(function (p) { return p.id; });
       }
+      const picker = $('#position-part');
+      const summary = new Option('Select part', '');
+      summary.disabled = true;
+      picker.replaceChildren(summary, ...state.parts.map((p, i) => new Option((i + 1) + ' · ' + p.name, p.id)));
       resetHandleDir();
       refitView();
-      drawLayout();
+      setEditMode('stock');
     }
     if (isPreview) {
       state.saveAction = preferredAction();
@@ -382,7 +394,6 @@
 
   function canLeave(name) {
     if (name === 'toolpaths') return validateCuts();
-    if (name === 'setup' && !validateStock()) return false;
     if (name === 'setup' && state.parts.length === 0) {
       showStepError('setup', state.source === 'upload'
         ? 'Upload at least one DXF before continuing.'
@@ -390,6 +401,12 @@
       return false;
     }
     if (name === 'layout') {
+      const invalid = $('#layout-tools .invalid');
+      if (invalid) {
+        setEditMode(invalid.id.split('-')[0]);
+        invalid.focus();
+        return false;
+      }
       var v = validateLayout();
       if (v.msgs.length) {
         showStepError('layout', v.msgs.join('\n'));
@@ -432,31 +449,6 @@
     button.setAttribute('aria-label', metric ? 'Millimeters, switch to inches' : 'Inches, switch to millimeters');
   }
 
-  const stockAxes = ['width', 'height'];
-  function validateStock() {
-    const {width, height, custom} = state.stock;
-    let error = '';
-    if (custom && (!width || !height)) error = 'Enter a positive width and height.';
-    else if (custom && (width > state.machine.width || height > state.machine.height)) {
-      const factor = state.thicknessUnit === 'mm' ? 25.4 : 1;
-      error = 'Maximum stock size is ' + +(state.machine.width * factor).toFixed(3) + ' × ' +
-        +(state.machine.height * factor).toFixed(3) + ' ' + state.thicknessUnit + '.';
-    }
-    $('#stock-errors').textContent = error;
-    if (error) $('#stock-errors').scrollIntoView({block: 'nearest'});
-    return !error;
-  }
-
-  function renderStock() {
-    const factor = state.thicknessUnit === 'mm' ? 25.4 : 1;
-    for (const axis of stockAxes) {
-      const input = $('#stock-' + axis);
-      if (state.stock[axis]) input.value = Number((state.stock[axis] * factor).toFixed(8));
-    }
-    $('#stock-unit').textContent = state.thicknessUnit;
-    $('#stock-unit').setAttribute('aria-label', $('#thickness-unit').getAttribute('aria-label'));
-  }
-
   function bindSetup() {
     var machineSel = $('#f-machine');
     if (machineSel) {
@@ -482,32 +474,10 @@
     function toggleUnits() {
       state.thicknessUnit = state.thicknessUnit === 'in' ? 'mm' : 'in';
       renderThickness();
-      renderStock();
-      if ($('#stock-errors').textContent) validateStock();
+      if (state.step === 'layout') drawLayout();
     }
     $('#thickness-unit').onclick = $('#stock-unit').onclick = toggleUnits;
     renderThickness();
-    renderStock();
-    function setStockMode(custom) {
-      state.stock.custom = custom;
-      $('#stock-fit').setAttribute('aria-pressed', String(!custom));
-      $('#stock-custom').setAttribute('aria-pressed', String(custom));
-      $('#stock-dimensions').hidden = !custom;
-      $('#stock-errors').textContent = '';
-      if (custom) $('#stock-width').focus();
-    }
-    $('#stock-fit').onclick = () => setStockMode(false);
-    $('#stock-custom').onclick = () => setStockMode(true);
-    for (const axis of stockAxes) {
-      const input = $('#stock-' + axis);
-      input.oninput = () => {
-        const value = parseLength(input.value, state.thicknessUnit);
-        state.stock[axis] = value;
-        input.classList.toggle('invalid', !value || value > state.machine[axis]);
-        $('#stock-errors').textContent = '';
-      };
-      input.onblur = renderStock;
-    }
     $('#f-material').addEventListener('change', function (event) {
       if (state.mode !== 'tubing') state.material = event.target.value;
     });
@@ -824,6 +794,7 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     var v = validateLayout();
+    syncLayoutFields(v.bbox);
     $('#layout-errors').textContent = v.msgs.join('\n');
     // Theme-aware colors (read the CSS variables so the canvas matches light/dark).
     var col = {
@@ -834,8 +805,7 @@
       ok: cssVar('--ok') || '#fff',
     };
 
-    // Dotted stock outline. Red if it exceeds the machine. The G54
-    // origin marker sits at its lower-left.
+    // Dotted stock outline in the sheet frame.
     var bb = v.bbox;
     if (bb) {
       var a = worldToCanvas(bb.minX, bb.minY), c = worldToCanvas(bb.maxX, bb.maxY);
@@ -882,7 +852,7 @@
 
     // Selection box + rotation handle.
     var selBox = combinedBBox(selectedParts());
-    if (selBox) {
+    if (selBox && editMode !== 'origin') {
       var a2 = worldToCanvas(selBox.minX, selBox.minY), b2 = worldToCanvas(selBox.maxX, selBox.maxY);
       ctx.save();
       ctx.strokeStyle = col.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
@@ -895,11 +865,9 @@
       ctx.restore();
     }
 
-    // Origin marker + labeled axes, drawn last so they sit on top of the parts. The
-    // origin (white dot) is the G54 lower-left; X (red) points +X to the right, Y (white)
-    // points +Y up. Colors match the 3D preview so both views read the same.
+    // Work zero is independent of the stock-relative part positions.
     if (bb) {
-      var o = worldToCanvas(bb.minX, bb.minY);
+      var o = worldToCanvas(bb.minX + state.origin.x, bb.minY + state.origin.y);
       ctx.save();
       ctx.fillStyle = col.ok;
       ctx.beginPath(); ctx.arc(o[0], o[1], 4, 0, 7); ctx.fill();
@@ -920,6 +888,19 @@
       ctx.restore();
     }
 
+    if (candidate && editMode === 'origin') {
+      const [x, y] = worldToCanvas(bb.minX + candidate.x, bb.minY + candidate.y);
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = col.accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
+      const text = (candidate.label ? candidate.label + ' · ' : '') +
+        displayLength(candidate.x) + ', ' + displayLength(candidate.y);
+      ctx.font = '12px sans-serif';
+      ctx.fillText(text, Math.max(4, Math.min(x + 12, canvas.width - ctx.measureText(text).width - 6)),
+        y < 28 ? y + 24 : y - 12);
+      ctx.restore();
+    }
     // Sheet dimensions in the current display units.
     ctx.save();
     ctx.textAlign = 'right'; ctx.font = '12px sans-serif';
@@ -938,7 +919,173 @@
     return null;
   }
 
+  function displayLength(value) {
+    return Number((value * (state.thicknessUnit === 'mm' ? 25.4 : 1)).toFixed(6));
+  }
+
+  // Freeze the fitted sheet without changing any part's stock-relative position.
+  function fixSheet() {
+    if (state.stock.custom) return;
+    const bb = combinedBBox();
+    for (const part of state.parts) {
+      part.cx -= bb.minX;
+      part.cy -= bb.minY;
+    }
+    state.stock = {custom: true, width: bb.w, height: bb.h};
+  }
+
+  let editMode = 'stock';
+  let snapEnabled = true;
+  let candidate = null;
+  function setEditMode(mode, selectFirst = true) {
+    editMode = mode;
+    candidate = null;
+    for (const button of $all('[data-edit]')) {
+      const active = button.dataset.edit === mode;
+      button.setAttribute('aria-pressed', String(active));
+      $('#' + button.dataset.edit + '-fields').hidden = !active;
+    }
+    $('#layout-canvas').classList.toggle('picking', mode === 'origin');
+    if (selectFirst && mode === 'position' && !selectedParts().length) {
+      state.selectedIds = [state.parts[0].id];
+      resetHandleDir();
+    }
+    drawLayout();
+  }
+
+  function syncLayoutFields(bb) {
+    const selected = selectedParts();
+    const box = combinedBBox(selected);
+    const picker = $('#position-part');
+    const summary = selected.length ? selected.length + ' parts' : 'Select part';
+    if (picker.options[0].text !== summary) picker.options[0].text = summary;
+    picker.value = selected.length === 1 ? selected[0].id : '';
+    const values = {
+      'stock-width': bb.w, 'stock-height': bb.h,
+      'position-x': box && box.minX - bb.minX, 'position-y': box && box.minY - bb.minY,
+      'origin-x': state.origin.x, 'origin-y': state.origin.y
+    };
+    for (const [id, value] of Object.entries(values)) {
+      const input = $('#' + id);
+      input.disabled = value == null;
+      if (document.activeElement !== input && !input.classList.contains('invalid')) {
+        input.value = value == null ? '' : displayLength(value);
+      }
+    }
+    $('#stock-fit').setAttribute('aria-pressed', String(!state.stock.custom));
+    $('#stock-unit').textContent = state.thicknessUnit;
+    $('#stock-unit').setAttribute('aria-label', $('#thickness-unit').getAttribute('aria-label'));
+  }
+
+  function bindLayoutFields() {
+    for (const button of $all('[data-edit]')) button.onclick = () => setEditMode(button.dataset.edit);
+    $('#position-part').onchange = e => {
+      for (const input of $all('#position-fields input')) input.classList.remove('invalid');
+      state.selectedIds = [Number(e.target.value)];
+      resetHandleDir();
+      drawLayout();
+    };
+    $('#stock-fit').onclick = () => {
+      state.stock.custom = false;
+      for (const input of $all('#stock-fields input')) input.classList.remove('invalid');
+      refitView();
+      drawLayout();
+    };
+    $('#origin-reset').onclick = () => {
+      state.origin = {x: 0, y: 0};
+      candidate = null;
+      for (const input of $all('#origin-fields input')) input.classList.remove('invalid');
+      refitView();
+      drawLayout();
+    };
+    $('#origin-snap').onclick = e => {
+      snapEnabled = !snapEnabled;
+      e.currentTarget.setAttribute('aria-pressed', String(snapEnabled));
+    };
+    for (const input of $all('#layout-tools input')) {
+      const [mode, axis] = input.id.split('-');
+      input.onkeydown = e => {
+        if (e.key === 'Enter') input.blur();
+        if (e.key === 'Escape') {
+          input.classList.remove('invalid');
+          input.value = input.defaultValue;
+          input.blur();
+          drawLayout();
+        }
+      };
+      input.onfocus = () => {
+        if (!input.classList.contains('invalid')) input.defaultValue = input.value;
+        input.select();
+      };
+      input.onchange = () => {
+        const value = parseLength(input.value, state.thicknessUnit, mode !== 'stock');
+        input.classList.toggle('invalid', value == null);
+        if (value != null) {
+          if (mode === 'stock') {
+            fixSheet();
+            state.stock[axis] = value;
+          } else if (mode === 'origin') {
+            state.origin[axis] = value;
+          } else {
+            const fitted = !state.stock.custom;
+            fixSheet();
+            const parts = selectedParts();
+            const box = combinedBBox(parts);
+            const x = axis === 'x';
+            const delta = value - (x ? box.minX : box.minY);
+            for (const part of parts) part[x ? 'cx' : 'cy'] += delta;
+            if (fitted) {
+              const bounds = combinedBBox();
+              state.stock.width = Math.max(state.stock.width, bounds.maxX);
+              state.stock.height = Math.max(state.stock.height, bounds.maxY);
+            }
+          }
+          input.value = displayLength(value);
+          refitView();
+        }
+        drawLayout();
+      };
+    }
+  }
+
+  // Distances are measured in canvas pixels so snapping feels the same on every sheet.
+  function originAt(c, free) {
+    const bb = stockBounds();
+    const world = canvasToWorld(...c);
+    let closest = 10;
+    let result = {x: world[0] - bb.minX, y: world[1] - bb.minY, label: ''};
+    if (!snapEnabled || free) return result;
+    function test(x, y, label) {
+      const [px, py] = worldToCanvas(x, y);
+      const distance = Math.hypot(px - c[0], py - c[1]);
+      if (distance < closest) {
+        closest = distance;
+        result = {x: x - bb.minX, y: y - bb.minY, label};
+      }
+    }
+    for (const x of [bb.minX, bb.maxX]) {
+      for (const y of [bb.minY, bb.maxY]) test(x, y, 'Stock corner');
+      test(x, bb.minY + bb.h / 2, 'Stock midpoint');
+    }
+    for (const y of [bb.minY, bb.maxY]) test(bb.minX + bb.w / 2, y, 'Stock midpoint');
+    test(bb.minX + bb.w / 2, bb.minY + bb.h / 2, 'Stock center');
+    for (const part of state.parts) {
+      const {x, y, shape} = placement(part);
+      for (const h of shape.holes) test(x + h.cx, y + h.cy, 'Circle center');
+      test(part.cx, part.cy, 'Part center');
+      for (const ring of [shape.pts, ...shape.inner]) {
+        for (let i = 0; i < ring.length; i++) {
+          const a = ring[i], b = ring[(i + 1) % ring.length];
+          test(x + a[0], y + a[1], 'Corner');
+          test(x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2, 'Edge midpoint');
+        }
+      }
+    }
+    return result;
+  }
+
   function bindLayout() {
+    bindLayoutFields();
     var canvas = $('#layout-canvas');
     new ResizeObserver(function () {
       if (state.step !== 'layout') return;
@@ -960,6 +1107,12 @@
     }
     function down(e) {
       var c = evtCanvas(e), w = canvasToWorld(c[0], c[1]);
+      if (editMode === 'origin') {
+        canvasState.action = {type: 'origin'};
+        placeOrigin(c, e.altKey);
+        e.preventDefault();
+        return;
+      }
       var shift = e.shiftKey;
       var selBox = combinedBBox(selectedParts());
       // Rotation handle rotates the whole selection about its center.
@@ -981,6 +1134,7 @@
       }
       var hit = hitTest(w[0], w[1]);
       if (hit) {
+        if (editMode !== 'position') setEditMode('position', false);
         if (shift) {
           if (isSelected(hit.id)) state.selectedIds = state.selectedIds.filter(function (id) { return id !== hit.id; });
           else state.selectedIds.push(hit.id);
@@ -999,8 +1153,28 @@
         drawLayout();
       }
     }
+    function placeOrigin(c, free) {
+      candidate = originAt(c, free);
+      state.origin = {x: candidate.x, y: candidate.y};
+      for (const input of $all('#origin-fields input')) input.classList.remove('invalid');
+      drawLayout();
+    }
+    canvas.addEventListener('mousemove', e => {
+      if (editMode === 'origin' && !canvasState.action) {
+        candidate = originAt(evtCanvas(e), e.altKey);
+        drawLayout();
+      }
+    });
+    canvas.addEventListener('mouseleave', () => {
+      if (candidate) { candidate = null; drawLayout(); }
+    });
     function move(e) {
       var act = canvasState.action;
+      if (act && act.type === 'origin') {
+        placeOrigin(evtCanvas(e), e.altKey);
+        e.preventDefault();
+        return;
+      }
       if (!act) return;
       var c = evtCanvas(e), w = canvasToWorld(c[0], c[1]);
       if (act.type === 'drag') {
@@ -1042,7 +1216,10 @@
         refitView();
         drawLayout();
       }
-      if (canvasState.action && state.stock.custom) {
+      if (canvasState.action && canvasState.action.type === 'origin') {
+        candidate = null;
+        drawLayout();
+      } else if (canvasState.action && state.stock.custom) {
         refitView();
         drawLayout();
       }
@@ -1054,6 +1231,7 @@
     canvas.addEventListener('touchstart', down, { passive: false });
     canvas.addEventListener('touchmove', move, { passive: false });
     canvas.addEventListener('touchend', up);
+    canvas.addEventListener('touchcancel', up);
   }
 
   /* ------------------------------------------------------------- preview */
@@ -1357,6 +1535,7 @@
     var job = {
       material: state.material, tool_diameter: state.tool_diameter, machine_id: state.machine_id,
       thickness: state.thickness, tab_spacing: state.tab_spacing,
+      origin: state.origin,
       stock: { custom: state.stock.custom, width: bb.w, height: bb.h },
       name: jobFilename(), parts: [],
     };
@@ -1468,7 +1647,11 @@
       D = (resp.stock && resp.stock.height) || (bb ? bb.h : state.machine.height);
       stockH = state.thickness;
     }
+    const origin = resp.origin || {x: 0, y: 0};
+    $('#origin-readout').textContent = 'G54 from stock lower left · X ' + displayLength(origin.x) +
+      ' Y ' + displayLength(origin.y) + ' ' + state.thicknessUnit + ' · Z0 at wasteboard.';
     viewer.load(resp.gcode, {
+      origin: origin,
       stockWidth: W, stockDepth: D,
       stockHeight: stockH, toolDiameter: state.tool_diameter,
     });

@@ -213,10 +213,12 @@
     var stockW = opts.stockWidth || (maxX - minX);
     var stockD = opts.stockDepth || (maxY - minY);
     var stockH = opts.stockHeight || 0.25;
-    var maxDim = Math.max(stockW, stockD, maxX, maxY, maxZ);
+    var centerX = stockW / 2 - (opts.origin?.x || 0);
+    var centerZ = (opts.origin?.y || 0) - stockD / 2;
+    var maxDim = Math.max(stockW, stockD, maxZ);
     var gridSize = Math.max(maxDim * 1.3, 15);
     var grid = new THREE.GridHelper(gridSize, Math.ceil(gridSize), tc.grid1, tc.grid2);
-    grid.position.set(stockW / 2, 0, -stockD / 2);
+    grid.position.set(centerX, 0, centerZ);
     this.scene.add(grid);
     this._addAxes(Math.max(maxDim, 5) * 0.6);
     var ms = Math.max(0.15, maxDim * 0.02);
@@ -229,7 +231,7 @@
       metalness: 0.3, roughness: 0.7, side: THREE.DoubleSide, depthWrite: false
     });
     var stockMesh = new THREE.Mesh(stockGeo, stockMat);
-    stockMesh.position.set(stockW / 2, stockH / 2, -stockD / 2);
+    stockMesh.position.set(centerX, stockH / 2, centerZ);
     stockMesh.renderOrder = -1;
     this.scene.add(stockMesh);
 
@@ -269,8 +271,8 @@
     var halfFov = Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * Math.min(1, this.camera.aspect));
     var radius = Math.hypot(stockW, stockD, stockH) / 2;
     var offset = radius * 1.1 / (Math.sqrt(3) * Math.sin(halfFov));
-    this.optimalLook = { x: stockW / 2, y: stockH / 2, z: -stockD / 2 };
-    this.camera.position.set(stockW / 2 + offset, stockH / 2 + offset, -stockD / 2 + offset);
+    this.optimalLook = { x: centerX, y: stockH / 2, z: centerZ };
+    this.camera.position.set(centerX + offset, stockH / 2 + offset, centerZ + offset);
     this.optimalCam = { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z };
     this.controls.target.set(this.optimalLook.x, this.optimalLook.y, this.optimalLook.z);
     this.controls.update();

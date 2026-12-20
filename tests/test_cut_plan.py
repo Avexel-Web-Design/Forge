@@ -145,10 +145,12 @@ def test_different_tools_and_order(client):
     assert 'G0 X6.5000 Y2.0000' in code
 
 
-def stock_job(client, width=18, height=12, x=2, y=3, rotation=0):
+def stock_job(client, width=18, height=12, x=2, y=3, rotation=0, origin=None):
     part = dict(file_index=0, place_x=x, place_y=y, rotation=rotation)
     job = dict(parts=[part], thickness=.25, tool_diameter=.25,
                stock=dict(custom=True, width=width, height=height))
+    if origin is not None:
+        job['origin'] = origin
     return client.post('/process-job', data={'job': json.dumps(job), 'file_0': coupon()})
 
 
@@ -166,3 +168,31 @@ def test_custom_sheet_origin(client):
                                     dict(height=7, rotation=90)])
 def test_custom_sheet_limits(client, changes):
     assert stock_job(client, **changes).status_code == 400
+
+
+def test_work_zero_is_independent_of_sheet_coordinates(client):
+    response = stock_job(client, origin={'x': 8, 'y': 7})
+    assert response.status_code == 200, response.json
+    result = response.json
+    assert result['origin'] == {'x': 8, 'y': 7}
+    assert result['parts'][0]['bbox'] == {'minX': 2, 'minY': 3, 'maxX': 10, 'maxY': 7}
+    assert 'G0 X-5.0000 Y-3.0000' in result['gcode']
+    assert 'G54 ORIGIN FROM STOCK LOWER LEFT: X8.0000 Y7.0000 IN' in result['gcode']
+    assert stock_job(client, x=12, origin={'x': 8, 'y': 7}).status_code == 400
+
+
+@pytest.mark.parametrize('origin', [{'x': 1}, {'x': 'invalid', 'y': 0}, {'x': 0, 'y': float('nan')}])
+def test_reject_invalid_origin(client, origin):
+    assert stock_job(client, origin=origin).status_code == 400
+
+
+def test_rotated_parts_share_one_origin(client):
+    job = dict(parts=[dict(file_index=0, place_x=x, place_y=2, rotation=90) for x in (1, 7)],
+               thickness=.25, tool_diameter=.25, stock=dict(custom=True, width=12, height=12),
+               origin=dict(x=8, y=9))
+    response = client.post('/process-job', data={'job': json.dumps(job), 'file_0': coupon()})
+    assert response.status_code == 200, response.json
+    code = response.json['gcode']
+    assert 'G0 X-6.0000 Y0.0000' in code
+    assert 'G0 X0.0000 Y0.0000' in code
+    assert [p['place_x'] for p in response.json['parts']] == [1, 7]

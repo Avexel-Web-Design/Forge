@@ -1058,7 +1058,7 @@ def process_job():
     Request (multipart/form-data):
       - file_0, file_1, ... : one DXF per distinct part
       - job : JSON {material, tool_diameter, thickness, tab_spacing, machine_id,
-                    stock:{custom,width,height}, name,
+                    stock:{custom,width,height}, origin:{x,y}, name,
                     parts:[{file_index, name, place_x, place_y, rotation}]}
       - timestamp : client-local timestamp string
 
@@ -1101,6 +1101,12 @@ def process_job():
         stock = job.get('stock', {})
         if not isinstance(stock, dict) or type(stock.get('custom', False)) is not bool:
             return jsonify(error='Invalid stock specification.'), 400
+
+        origin = job.get('origin', {'x': 0, 'y': 0})
+        if not isinstance(origin, dict) or any(type(origin.get(axis)) not in (float, int)
+                or not math.isfinite(origin[axis]) for axis in ('x', 'y')):
+            return jsonify(error='Invalid XY origin.'), 400
+        ox, oy = origin['x'], origin['y']
 
         # Save each uploaded DXF to a distinct path so parts don't clobber each other.
         job_dir = tempfile.mkdtemp(prefix='job_', dir=UPLOAD_FOLDER)
@@ -1158,11 +1164,15 @@ def process_job():
             pp.peck_drill_depth = min(pp.peck_drill_depth, settings['drill_step'])
             pp.load_dxf(saved_paths[fidx])
             pp.transform_coordinates('bottom-left', rotation,
-                                     placement_offset=(place_x, place_y),
+                                     placement_offset=(place_x - ox, place_y - oy),
                                      enforce_bounds=False, mirror=mirror)
             pp.identify_perimeter_and_pockets()
             pp.classify_holes()
+            # Generate in work coordinates but keep stock checks and the layout
+            # response in sheet coordinates. All collision polygons share one frame.
             bbox = pp.bounding_box()
+            if bbox:
+                bbox = (bbox[0] + ox, bbox[1] + oy, bbox[2] + ox, bbox[3] + oy)
             placed.append({'name': name, 'bbox': bbox, 'polygon': pp.placed_polygon()})
             prepared.append({'pp': pp, 'bbox': bbox, 'name': name,
                              'place_x': place_x, 'place_y': place_y, 'rotation': rotation})
@@ -1205,8 +1215,8 @@ def process_job():
                     gen_errors.append({'part_index': i, 'name': item['name'], 'error': e})
                 continue
             part_jobs.append({
-                'name': item['name'], 'place_x': item['place_x'],
-                'place_y': item['place_y'], 'rotation': item['rotation'],
+                'name': item['name'], 'place_x': item['place_x'] - ox,
+                'place_y': item['place_y'] - oy, 'rotation': item['rotation'],
                 **phases,
             })
             for note in getattr(item['pp'], 'warnings', []):
@@ -1223,6 +1233,7 @@ def process_job():
         if not part_jobs:
             return jsonify({'error': 'No parts could be generated'}), 400
 
+        prepared[0]['pp'].work_origin = (ox, oy)
         result = assemble_job_gcode(part_jobs, header_pp=prepared[0]['pp'],
                                     timestamp=timestamp_str or None,
                                     suggested_filename=job.get('name', 'job'))
@@ -1247,6 +1258,7 @@ def process_job():
             'cycle_time': result.stats.get('cycle_time_display'),
             'cycle_time_seconds': result.stats.get('cycle_time_seconds'),
             'stock': {'width': round(stock_w, 4), 'height': round(stock_h, 4)},
+            'origin': {'x': ox, 'y': oy},
             'parts': response_parts,
             'tools': {str(slots[n]): tool['diameter'] for n, tool in baywatch.TOOLS.items()},
             'warnings': job_warnings,

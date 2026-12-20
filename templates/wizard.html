@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='sheet1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='origin1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -63,24 +63,6 @@
                     Thickness is derived from the CAD part in 2.5D mode.
                 </p>
 
-                <div class="field" id="stock-field">
-                    <span>Stock size</span>
-                    <div id="stock-mode" role="group" aria-label="Stock size">
-                        <button class="btn" type="button" aria-pressed="true" id="stock-fit">Fit to parts</button>
-                        <button class="btn" type="button" aria-pressed="false" id="stock-custom">Custom</button>
-                    </div>
-                    <div id="stock-dimensions" hidden>
-                        <label class="field"><span>Width (X)</span>
-                            <input id="stock-width" type="text" autocomplete="off" spellcheck="false">
-                        </label>
-                        <label class="field"><span>Height (Y)</span>
-                            <input id="stock-height" type="text" autocomplete="off" spellcheck="false">
-                        </label>
-                        <button type="button" class="btn" id="stock-unit">in</button>
-                    </div>
-                    <div class="errors" id="stock-errors" role="alert"></div>
-                </div>
-
                 <!-- Tubing-only settings (shown when mode = tubing). -->
                 <div id="tube-fields" hidden>
                     <label class="field">
@@ -117,6 +99,30 @@
             <!-- ===== LAYOUT ===== -->
             <section class="step" data-step="layout" hidden>
                 <h2>Layout</h2>
+                <div id="layout-tools">
+                    <div id="layout-modes" role="group" aria-label="Layout controls">
+                        <button type="button" class="btn small" data-edit="stock" aria-pressed="true">Stock</button>
+                        <button type="button" class="btn small" data-edit="position" aria-pressed="false">Position</button>
+                        <button type="button" class="btn small" data-edit="origin" aria-pressed="false">Origin</button>
+                        <button type="button" class="btn small" id="stock-unit">in</button>
+                    </div>
+                    <div class="layout-inputs" id="stock-fields">
+                        <label>Width<input id="stock-width" type="text" autocomplete="off"></label>
+                        <label>Height<input id="stock-height" type="text" autocomplete="off"></label>
+                        <button type="button" class="btn small" id="stock-fit">Fit to parts</button>
+                    </div>
+                    <div class="layout-inputs" id="position-fields" hidden>
+                        <select aria-label="Part to position" id="position-part"></select>
+                        <label>X<input id="position-x" aria-label="Part X" type="text" autocomplete="off"></label>
+                        <label>Y<input id="position-y" aria-label="Part Y" type="text" autocomplete="off"></label>
+                    </div>
+                    <div class="layout-inputs" id="origin-fields" hidden>
+                        <label>X<input id="origin-x" aria-label="Origin X" type="text" autocomplete="off"></label>
+                        <label>Y<input id="origin-y" aria-label="Origin Y" type="text" autocomplete="off"></label>
+                        <button type="button" class="btn small" id="origin-snap" aria-pressed="true">Snap</button>
+                        <button type="button" class="btn small" id="origin-reset">Reset</button>
+                    </div>
+                </div>
                 <canvas id="layout-canvas" width="600" height="400"></canvas>
                 <div id="layout-errors" class="errors" role="alert"></div>
             </section>
@@ -204,7 +210,7 @@
                             </select>
                         </div>
                     </div>
-                    <p class="hint">Origin (0,0,0) = lower-left, sacrifice board. Drag to orbit, scroll to zoom.</p>
+                    <p class="hint"><span id="origin-readout"></span> Drag to orbit, scroll to zoom.</p>
                 </div>
                 <div id="preview-errors" class="errors" aria-live="polite"></div>
                 <!-- Settings PenguinCAM adapted to fit this part. Advisory, not a failure:
@@ -310,10 +316,10 @@
     {% endif %}
     <script src="{{ url_for('static', filename='vendor/three/three.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/three/OrbitControls.js') }}"></script>
-    <script src="{{ url_for('static', filename='gcode_viewer.js', v='sheet1') }}"></script>
+    <script src="{{ url_for('static', filename='gcode_viewer.js', v='origin1') }}"></script>
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='sheet1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='origin1') }}"></script>
 </body>
 </html>
