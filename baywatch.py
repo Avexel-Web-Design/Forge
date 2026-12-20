@@ -133,6 +133,11 @@ def phases(pp, plan=None):
         if exterior:
             group = 'detail_perimeter' if tool == 'detail' else 'perimeter'
         cut = copy(detail if tool == 'detail' else main)
+        if hasattr(pp, 'material_key'):
+            prefix = f'{pp.material_key}_{tool}_'
+            for field in ('feed_rate', 'plunge_rate', 'ramp_feed_rate'):
+                if prefix + field in settings:
+                    setattr(cut, field, settings[prefix + field])
         if hole and op != 'hole' and shape['diameter'] < cut.min_millable_hole:
             return {'errors': [f'{shape["diameter"]:.4f}" region requires a smaller cutter or Hole.']}
         cut.holes, cut.pockets, cut.perimeter = [], [], None
@@ -171,6 +176,10 @@ def phases(pp, plan=None):
 
 
 def emit(pp, lines, jobs, emit_phase):
+    used = {n for group, n in PHASES if any(job.get(group) for job in jobs)}
+    pp.used_tools = {key: pp.tool_slots.get(t['number'], t['number'])
+                     for key, t in CUTTERS.items() if t['number'] in used}
+    single = len(used) == 1
     lines.extend(['(BAYWATCH 7790 - DRAFT - SIMULATION ONLY)',
                   '(Operations: MULTI-PART JOB - Z0 SPOILBOARD)',
                   f'({pp.material_name} - {pp.material_top:.4f} IN - ATC TIME EXCLUDED)',
@@ -188,11 +197,100 @@ def emit(pp, lines, jobs, emit_phase):
     for group, number in phases:
         if not any(job.get(group) for job in jobs):
             continue
-        number = pp.tool_slots.get(number, number) if hasattr(pp, 'tool_slots') else number
+        tool = next(key for key, t in CUTTERS.items() if t['number'] == number)
+        number = pp.used_tools[tool]
         if number != active:
             if active is not None:
                 lines.extend([f'G0 Z{pp._safe_z():.4f}', 'M5'])
-            lines.extend([f'M6 T{number}', 'G20', 'G90', 'G17', 'G94', 'G54',
-                          f'G0 Z{pp._safe_z():.4f}', f'S{pp.spindle_speed} M3', 'G4 P2'])
+            rpm = pp.machine_settings[f'{pp.material_key}_{tool}_spindle_speed']
+            if single:
+                lines.append(f"(MANUALLY LOAD T{number} - {CUTTERS[tool]['diameter']} IN {CUTTERS[tool]['type'].upper()})")
+            else:
+                lines.extend([f'M6 T{number}', 'G20', 'G90', 'G17', 'G94', 'G54'])
+            lines.extend([f'G0 Z{pp._safe_z():.4f}', f'S{rpm} M3', 'G4 P2'])
             active = number
         emit_phase(group.upper(), group)
+
+
+def preflight(pp, code, width, height):
+    """Check the final inch/G54 sheet program. No machine position is assumed."""
+    import re
+    import math
+    settings = pp.machine_settings
+    tools = pp.used_tools
+    blocked = []
+    single = len(tools) == 1
+    if not single and not settings['atc_verified']:
+        blocked.append('Tool changes are unverified. Use one tool or commission the ATC in Settings.')
+    ox, oy = pp.work_origin
+    x = y = z = 0.
+    xmin = ymin = zmin = zmax = 0.
+    xmax, ymax = width, height
+    current = next(iter(tools)) if single else None
+    peaks = {tool: 0. for tool in tools}
+    for raw in code.splitlines():
+        line = raw.partition(';')[0].strip()
+        if not line or line.startswith('('):
+            continue
+        cmd = line.split()[0]
+        if cmd == 'M6':
+            current = next((k for k,n in tools.items() if line == f'M6 T{n}'), None)
+            if single or not current:
+                blocked.append('Unexpected tool change.')
+                break
+            continue
+        if cmd in ('G20','G90','G17','G94','G54','G4','M5','M30') or re.fullmatch(r'S\d+ M3',line):
+            continue
+        if not current or cmd not in ('G0','G1','G2','G3'):
+            blocked.append('Cannot verify program motion.')
+            break
+        words = {v[0]:float(v[1:]) for v in line.split()[1:]}
+        if not all(math.isfinite(v) for v in words.values()):
+            blocked.append('Invalid motion coordinates.')
+            break
+        nx, ny, nz = words.get('X',x), words.get('Y',y), words.get('Z',z)
+        if cmd == 'G0' and (nx,ny) != (x,y) and min(z,nz) <= pp.material_top:
+            blocked.append('Rapid XY move at or below the stock surface.')
+            break
+        peaks[current] = max(peaks[current],nz)
+        zmin, zmax = min(zmin,nz), max(zmax,nz)
+        # The first Z-only retract has no known machine XY position.
+        if 'X' in words or 'Y' in words or cmd in ('G2','G3'):
+            points = [(nx,ny)]
+            if cmd in ('G2','G3'):
+                i,j = words.get('I',0),words.get('J',0)
+                cx,cy,r = x+i,y+j,math.hypot(i,j)
+                if not r or abs(math.hypot(nx-cx,ny-cy)-r) > .001:
+                    blocked.append('Cannot verify arc radius.')
+                    break
+                # Include cardinal extrema along the sweep, including full helices.
+                direction = 1 if cmd == 'G3' else -1
+                start = math.atan2(-j,-i)
+                sweep = (direction*(math.atan2(ny-cy,nx-cx)-start)) % math.tau
+                for a in (0,math.pi/2,math.pi,3*math.pi/2):
+                    if (x,y)==(nx,ny) or (direction*(a-start)) % math.tau <= sweep:
+                        points.append((cx+r*math.cos(a),cy+r*math.sin(a)))
+            radius = CUTTERS[current]['diameter']/2
+            for px,py in points:
+                xmin, xmax = min(xmin,px+ox-radius),max(xmax,px+ox+radius)
+                ymin, ymax = min(ymin,py+oy-radius),max(ymax,py+oy+radius)
+        x,y,z = nx,ny,nz
+    if zmin < -settings['wasteboard'] - 1e-7:
+        blocked.append('Cut exceeds the team wasteboard allowance.')
+    if xmax-xmin > settings['travel_x']+1e-7 or ymax-ymin > settings['travel_y']+1e-7:
+        blocked.append('Stock and cutter sweep exceed configured XY travel.')
+    labels = []
+    for key,number in tools.items():
+        tool = CUTTERS[key]
+        label = f"T{number} · {tool['diameter']}″ {tool['type']}"
+        labels.append(label)
+        limit = settings[key+'_z']
+        if not limit:
+            blocked.append(f'{label}: enter measured usable Z in Settings.')
+        elif peaks[key] > limit + 1e-7:
+            blocked.append(f'{label}: retract exceeds {limit}″ usable Z.')
+        if not settings[f'{pp.material_key}_{key}_reviewed']:
+            blocked.append(f'{label}: review {pp.material_name} feeds and speeds in Settings.')
+    return dict(blocked=blocked, tools=labels, manual_tool=next(iter(tools.values())) if single else None,
+                z_min=zmin, z_max=zmax,
+                margins=[math.ceil(max(0,v-1e-9)*10000)/10000 for v in (-xmin,xmax-width,-ymin,ymax-height)])

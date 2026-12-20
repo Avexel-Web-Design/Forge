@@ -5,7 +5,7 @@ from contextlib import closing
 
 from flask import jsonify, request
 import onshape_budget
-from baywatch import MACHINE
+from baywatch import MACHINE, CUTTERS
 
 DEFAULTS = {
     'wasteboard': MACHINE['machining']['z_reference']['sacrifice_board_depth'],
@@ -15,15 +15,39 @@ DEFAULTS = {
 SLOTS = ('detail_slot', 'main_slot', 'drill_slot')
 
 
+# Keep the original flat settings keys so existing team records can be upgraded.
+DEFAULTS.update(atc_verified=0, travel_x=49, travel_y=49)
+for tool in CUTTERS:
+    DEFAULTS[tool + '_z'] = 0  # zero means unmeasured
+for material, preset in MACHINE['materials'].items():
+    for tool in CUTTERS:
+        prefix = f'{material}_{tool}_'
+        DEFAULTS[prefix + 'reviewed'] = 0
+        for field in ('spindle_speed', 'plunge_rate', 'feed_rate', 'ramp_feed_rate'):
+            if tool != 'drill' or field in ('spindle_speed', 'plunge_rate'):
+                DEFAULTS[prefix + field] = preset[field]
+
+
 def validate(values):
     if not isinstance(values, dict) or values.keys() != DEFAULTS.keys():
         raise ValueError('Supply every machine setting.')
     for key, value in values.items():
-        if key in SLOTS:
+        if key.endswith(('_reviewed', '_verified')):
+            if type(value) is not int or value not in (0, 1):
+                raise ValueError('Invalid verification flag.')
+        elif key.endswith('_spindle_speed'):
+            if type(value) is not int or not 1 <= value <= 24000:
+                raise ValueError('RPM must be a whole number from 1 to 24000.')
+        elif key.endswith('_rate'):
+            if type(value) not in (int, float) or not .1 <= value <= 300 or round(value, 2) != value:
+                raise ValueError('Feed rates must be 0.1 to 300 inches/min, up to two decimals.')
+        elif key in SLOTS:
             if type(value) is not int or not 1 <= value <= 99:
                 raise ValueError('Tool numbers must be whole numbers from 1 to 99.')
         else:
             low, high = (0, .02) if key == 'wasteboard' else (.001, DEFAULTS[key])
+            if key.endswith('_z'):
+                low, high = 0, 5.5
             if type(value) not in (int, float) or not low <= value <= high or round(value, 4) != value:
                 raise ValueError(f'{key.replace("_", " ")} must be {low} to {high} in, up to four decimals.')
     if len({values[key] for key in SLOTS}) != 3:
@@ -50,7 +74,7 @@ def settings(update=None):
                 db.execute('INSERT OR REPLACE INTO machine VALUES (1,?)', (json.dumps(record),))
     if record.get('conflict'):
         raise ValueError('Settings changed. Reopen settings and try again.')
-    return {'revision': record['revision'], 'values': validate(record.get('values', DEFAULTS))}
+    return {'revision': record['revision'], 'values': validate({**DEFAULTS, **record.get('values', {})})}
 
 
 def machine_api():

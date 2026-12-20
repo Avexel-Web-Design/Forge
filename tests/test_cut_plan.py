@@ -92,7 +92,7 @@ def test_shared_settings(client):
     assert client.put('/api/machine', json=record).status_code == 400
     assert app.test_client().get('/api/machine').json['values'] == values
     code = submit(client, {'h1': dict(operation='drill')}).json['gcode']
-    assert 'M6 T7' in code and 'M6 T3' not in code
+    assert 'MANUALLY LOAD T7' in code and 'M6' not in code
     assert 'G1 Z0.2300' in code and lowest_z(code) == -.004
     for change in [dict(wasteboard=.5), dict(main_slot=7), dict(main_step=0), dict(detail_slot=1.1)]:
         with pytest.raises(ValueError):
@@ -118,7 +118,7 @@ def test_tool_sized_hole(client, key, xy, tool, number):
     result = submit(client, {key: dict(operation='hole', tool=tool, depth=.12)})
     assert result.status_code == 200, result.json
     code = result.json['gcode']
-    assert re.findall(r'^M6 T(\d+)', code, re.M) == [str(number)]
+    assert 'M6' not in code and f'MANUALLY LOAD T{number} ' in code
     assert 'G0 ' + xy in code
     assert lowest_z(code) == .13
     assert 'G83' not in code and 'PERIMETER' not in code
@@ -130,7 +130,7 @@ def test_mill_choice(client, op, tool, number):
     result = submit(client, {'outer': dict(operation=op, tool=tool, depth=.05)})
     assert result.status_code == 200, result.json
     code = result.json['gcode']
-    assert re.findall(r'^M6 T(\d+)', code, re.M) == [number]
+    assert 'M6' not in code and f'MANUALLY LOAD T{number} ' in code
     assert ('PERIMETER' in code) == (op == 'contour')
     assert lowest_z(code) == .2
 
@@ -196,3 +196,72 @@ def test_rotated_parts_share_one_origin(client):
     assert 'G0 X-6.0000 Y0.0000' in code
     assert 'G0 X0.0000 Y0.0000' in code
     assert [p['place_x'] for p in response.json['parts']] == [1, 7]
+
+
+def update_settings(client, **updates):
+    record = client.get('/api/machine').json
+    record['values'].update(updates)
+    assert client.put('/api/machine', json=record).status_code == 200
+
+
+def test_manual_cut_checks_and_rates(client):
+    plan = {'h0': dict(operation='hole',tool='drill')}
+    result = submit(client,plan).json
+    assert not result['filename'] and result['preflight']['manual_tool'] == 3
+    assert 'M6' not in result['gcode']
+    update_settings(client, drill_z=.74, plywood_drill_reviewed=1,
+                    plywood_drill_spindle_speed=12345, plywood_drill_plunge_rate=13.5)
+    result = submit(client,plan).json
+    assert not result['filename'] and 'retract exceeds' in result['preflight']['blocked'][0]
+    update_settings(client, drill_z=1)
+    result = submit(client,plan).json
+    assert result['preflight']['blocked'] == []
+    nc = client.get('/download/'+result['filename']).data.decode()
+    assert 'MANUALLY LOAD T3' in nc and 'M6' not in nc
+    assert 'S12345 M3' in nc and 'F13.5' in nc
+    assert 'SIMULATION ONLY' not in nc
+    update_settings(client, drill_z=0)
+    assert client.get('/download/'+result['filename']).status_code == 409
+
+
+def test_group_speeds_and_atc_gate(client):
+    plan = {'h0':dict(operation='hole',tool='drill'), 'h2':dict(operation='pocket',tool='main')}
+    update_settings(client, main_z=1, drill_z=1, plywood_main_reviewed=1, plywood_drill_reviewed=1,
+                    plywood_main_spindle_speed=15555, plywood_main_feed_rate=47.5,
+                    plywood_main_ramp_feed_rate=19.5, plywood_drill_spindle_speed=12345)
+    result = submit(client,plan).json
+    assert not result['filename'] and 'Tool changes' in result['preflight']['blocked'][0]
+    main, drill = result['gcode'].split('M6 T3')
+    assert 'S15555 M3' in main and 'F47.5' in main and 'F19.5' in main
+    assert 'S12345 M3' in drill
+    update_settings(client,atc_verified=1)
+    result = submit(client,plan).json
+    assert result['filename'], result['preflight']
+
+
+def test_cutter_sweep_exceeds_bed(client):
+    update_settings(client,travel_x=8,main_z=1,plywood_main_reviewed=1)
+    result = submit(client,{'outer':dict(operation='contour',tool='main')}).json
+    assert not result['filename']
+    assert 'XY travel' in result['preflight']['blocked'][0]
+    assert all(m >= .249 for m in result['preflight']['margins'])
+
+
+@pytest.mark.parametrize('key,value',[('plywood_drill_spindle_speed',0),('srpp_main_feed_rate',-2),
+    ('aluminum_6061_main_ramp_feed_rate',float('nan')),('main_z',6),('atc_verified',2)])
+def test_reject_bad_cut_settings(key,value):
+    with pytest.raises(ValueError):
+        machine_settings.validate({**machine_settings.DEFAULTS,key:value})
+
+
+def test_motion_limits_include_full_arc_and_work_offset():
+    from types import SimpleNamespace
+    from baywatch import preflight
+    pp = SimpleNamespace(material_key='plywood', material_top=.25, work_origin=(1,1),
+                         used_tools={'main':2}, machine_settings=dict(machine_settings.DEFAULTS,
+                         main_z=1, plywood_main_reviewed=1, travel_y=2))
+    checks = preflight(pp, 'G0 Z0.75\nG0 X1 Y0\nG3 X1 Y0 I-1 J0 Z0.1',2,2)
+    assert checks['margins'] == [.125]*4
+    assert 'XY travel' in checks['blocked'][0]
+    assert 'wasteboard' in preflight(pp, 'G1 Z-0.01',2,2)['blocked'][0]
+    assert 'Rapid XY' in preflight(pp, 'G1 Z0.2\nG0 X0.5',2,2)['blocked'][0]

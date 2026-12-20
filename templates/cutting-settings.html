@@ -1,0 +1,35 @@
+<fieldset disabled>
+    <legend>Machine limits</legend>
+    <p class="hint">Enter usable travel in inches. Measure Z above the wasteboard with each bit installed. Zero means unverified and blocks downloads for that bit.</p>
+    <div class="cut-fields">
+        {% for axis in ['x','y'] %}
+        <label>{{ axis|upper }} travel<input name="travel_{{ axis }}" type="number" min="0.0001" max="49" step="0.0001" required></label>
+        {% endfor %}
+        {% for key,label in [('detail','.125″'),('main','.25″'),('drill','.201″')] %}
+        <label>{{ label }} usable Z<input name="{{ key }}_z" type="number" min="0" max="5.5" step="0.0001" required></label>
+        {% endfor %}
+    </div>
+    <label class="review"><input type="checkbox" name="atc_verified">Tool changes and tool-length measurement tested through gSender</label>
+</fieldset>
+<fieldset disabled>
+    <legend>Feeds and speeds</legend>
+    <p class="hint">Draft values in inches per minute and RPM. Check the installed cutter, spindle range and material before approving each combination for testing. The drill uses plunge feed only.</p>
+    {% for material,title in [('plywood','Plywood'),('aluminum_6061','Aluminum'),('polycarbonate','Polycarbonate'),('srpp','SRPP')] %}
+    <details class="cut-preset" {% if loop.first %}open{% endif %}>
+        <summary>{{ title }}</summary>
+        {% for key,label in [('detail','.125″ endmill'),('main','.25″ endmill'),('drill','.201″ drill')] %}
+        {% set prefix = material ~ '_' ~ key ~ '_' %}
+        <div class="cut-tool">
+            <strong>{{ label }}</strong>
+            <div class="cut-fields">
+                <label>RPM<input name="{{ prefix }}spindle_speed" type="number" min="1" max="24000" step="1" required></label>
+                {% for field,caption in [('feed_rate','Cut'),('ramp_feed_rate','Ramp'),('plunge_rate','Plunge')] if key != 'drill' or field == 'plunge_rate' %}
+                <label>{{ caption }} (IPM)<input name="{{ prefix }}{{ field }}" type="number" min="0.1" max="300" step="0.01" required></label>
+                {% endfor %}
+            </div>
+            <label class="review"><input type="checkbox" name="{{ prefix }}reviewed">Reviewed for testing</label>
+        </div>
+        {% endfor %}
+    </details>
+    {% endfor %}
+</fieldset>

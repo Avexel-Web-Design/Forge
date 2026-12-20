@@ -11,7 +11,7 @@ uv pip install -r requirements.txt pytest
 .venv/bin/gunicorn --bind 127.0.0.1:7790 frc_cam_gui_app:app
 ```
 
-Open http://127.0.0.1:7790/ and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. On Toolpaths, choose Auto assign for each copy. With the default tool numbers, check the preview and downloaded text for T2, T3 and T2 in order. The coupon’s .18-inch circle receives a .201-inch bore with these defaults. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
+Open http://127.0.0.1:7790/?local=1 and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. On Toolpaths, choose Auto assign for each copy. With the default tool numbers, check the preview for T2, T3 and T2 in order. The coupon’s .18-inch circle receives a .201-inch bore with these defaults. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
 
 ## Layout
 
@@ -21,9 +21,33 @@ Choose Origin to click or drag the G54 XY zero, or type its X and Y offsets from
 
 ## Planning cuts
 
-Every region starts on None. Pick a part, then select a region in the drawing or list. Hole pecks one tool-sized bore at the area centroid regardless of the DXF diameter. Circles of .125 or .25 inch default to the matching endmill. Other Hole cuts default to the .201-inch drill. Confirm the endmill supports straight plunges before machine testing. Pocket and Contour remember the last endmill selected in this browser. The drill is available only for Hole. Pocket clears the inside. Contour follows an inside edge or the outside profile. Depth is measured down from the top of the stock in your Setup units. Through uses the shared wasteboard penetration. Blind cuts stop above the wasteboard and omit tabs. Auto assign resets the selected part to through cuts for every feature. Ctrl-click or Shift-click regions in the drawing or sidebar to add or remove individual regions. Edit a selected row to apply changes to the selection. Click empty drawing space to deselect. Select all groups the current part’s assigned holes, contours or pockets. Changing a tool, operation or depth applies to that group immediately. Choose Done to return to individual regions.
+Every region starts on None. Pick a part, then select a region in the drawing or list. Hole pecks one tool-sized bore at the area centroid regardless of the DXF diameter. Circular Hole cuts use the nearest tool diameter, with ties going to the smaller bit. Noncircular regions default to the .201-inch drill. Confirm the endmill supports straight plunges before machine testing. Pocket and Contour remember the last endmill selected in this browser. The drill is available only for Hole. Pocket clears the inside. Contour follows an inside edge or the outside profile. Depth is measured down from the top of the stock in your Setup units. Through uses the shared wasteboard penetration. Blind cuts stop above the wasteboard and omit tabs. Auto assign resets the selected part to through cuts for every feature. Ctrl-click or Shift-click regions in the drawing or sidebar to add or remove individual regions. Edit a selected row to apply changes to the selection. Click empty drawing space to deselect. Select all groups the current part’s assigned holes, contours or pockets. Changing a tool, operation or depth applies to that group immediately. Choose Done to return to individual regions.
 
 The gear opens Machine settings. Dashboard captains, coaches and mentors can save changes. Other members have read-only access. The hosted site stores one versioned settings record in the team Durable Object. Local simulation uses a separate SQLite database. Each generation reads the latest record. Regenerate existing programs after a settings change. The three tool types and diameters are fixed. Tool numbers, maximum contour pass depths, drill peck depth and wasteboard penetration are editable. The material preset can further limit each pass.
+
+## Flat-sheet downloads
+
+CAM automatically chooses single-tool output when all assigned operations across
+the sheet use one bit. The program names the tool to load manually and omits M6.
+It still starts the spindle and moves the machine. Jobs using multiple tools
+require a commissioned changer. Leave the ATC verification box off until tested.
+
+In Settings, enter measured XY travel and usable Z above the wasteboard for
+each installed tool. A zero Z value keeps that tool in preview only. Recheck
+the limits when tool length, workholding or the spoilboard changes. The numeric
+input ranges are software bounds, not ratings for the spindle or cutter.
+
+Review RPM, plunge feed and endmill cutting and ramp feeds for each material
+and tool before marking it reviewed for testing. The initial values are the
+draft material presets. Positioning and approach feeds still use the machine
+profile. Changing team settings invalidates existing flat-sheet download links.
+
+Preview checks generated moves including the cutter radius, arc extrema, Z
+travel and wasteboard depth. Extra margins are relative to the stock edges.
+Verify that the actual sheet placement leaves that space inside usable travel.
+The software cannot sense machine position, fixtures, tool stickout, controller
+offsets or movements inside tool-change macros. These checks cover the flat-sheet
+job workflow only.
 
 ## Limits before machine use
 
@@ -33,7 +57,7 @@ Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by
 
 G54 XY defaults to the lower-left of the stock. Set the controller’s work zero to match the selected point. Thickness and sheet dimensions share the same display units. Layout checks the part outlines against the sheet. The cutter extends outside those bounds. Allow extra stock, work offset and fixture clearance. Z zero is the spoilboard. The draft specifies 0.008 inch overcut. Parking and automatic tab removal are off. The firmware macro owns length compensation. No G43 or G49 is sent.
 
-The server loads baywatch.yaml at startup. Slotting depth is absolute inches per contour pass. Pockets use the inherited clearing strategy. Detail routing selects whole narrow or split pockets and smaller millable circles. It does not rest-machine tight corners in larger pockets. Auto assign uses Hole for interior circles up to .25 inch and Pocket for larger circles. Milling a circular region requires at least 1.2 times the selected tool diameter. Material feeds are shared across tools until individually qualified.
+The server loads baywatch.yaml at startup. Slotting depth is absolute inches per contour pass. Pockets use the inherited clearing strategy. Detail routing selects whole narrow or split pockets and smaller millable circles. It does not rest-machine tight corners in larger pockets. Auto assign uses Hole for interior circles up to .25 inch and Pocket for larger circles. Milling a circular region requires at least 1.2 times the selected tool diameter. Settings stores material feeds separately for each tool.
 
 ## Cloudflare website
 

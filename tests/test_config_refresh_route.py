@@ -7,7 +7,7 @@ from frc_cam_gui_app import app
 def test_server_profile_in_both_modes():
     client = app.test_client()
     with patch('onshape_integration.OnshapeClient._make_api_request') as call:
-        for path in ('/', '/onshape/element-panel'):
+        for path in ('/?project=test', '/onshape/element-panel'):
             html = client.get(path).get_data(as_text=True)
             assert 'Baywatch CAM' in html and '49.0' in html
             assert '/config/refresh' not in html

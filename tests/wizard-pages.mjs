@@ -317,7 +317,12 @@ try {
     assert.ok(Math.abs(program.parts[0].place_y - 1) < .1);
     await check('preview');
     assert.equal(await page.locator('.step:visible').evaluate(el => el.clientWidth), setupWidth);
-    await page.waitForSelector('#btn-do:enabled');
+    await page.waitForSelector('#cut-checks .hold');
+    assert.match(await page.innerText('#cut-checks'), /Single tool/);
+    assert.doesNotMatch(program.gcode, /^M6/m);
+    assert.ok(await page.isDisabled('#btn-do'));
+    assert.equal(program.filename, null);
+    assert.match(await page.innerText('#cut-checks'), /usable Z/);
     assert.equal(await page.textContent('#preview-errors'), '');
     assert.equal(await page.locator('#wiz-summary, .step p[role="alert"], #f-tool').count(), 0);
     await page.evaluate(() => {
@@ -362,9 +367,7 @@ try {
     await slider.press('ArrowRight');
     assert.equal(await slider.inputValue(), '1');
     await page.click('#reset-view');
-    const download = page.waitForEvent('download');
-    await page.click('#btn-do');
-    assert.match((await download).suggestedFilename(), /[.]nc$/);
+    assert.ok(await page.isDisabled('#btn-do'));
     await check('preview');
     await page.click('#btn-back');
     await check('toolpaths');

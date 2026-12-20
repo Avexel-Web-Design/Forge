@@ -1,0 +1,9 @@
+.cut-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:12px; margin-top:10px; }
+.cut-fields input { width:100%; }
+#machine-form .review { display:flex; align-items:center; gap:8px; margin-top:12px; max-width:none; color:var(--ink); }
+#machine-form .review input { width:16px; height:16px; accent-color:var(--accent); }
+.cut-preset { border-top:1px solid var(--line); }
+.cut-preset summary { cursor:pointer; padding:14px 0; font-weight:600; }
+.cut-tool { padding:14px; margin-bottom:10px; background:var(--panel); border-radius:10px; }
+#cut-checks { white-space:pre-line; line-height:1.7; font-size:13px; }
+#cut-checks .hold { color:var(--accent); }

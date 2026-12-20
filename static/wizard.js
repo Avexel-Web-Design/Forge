@@ -405,7 +405,9 @@
       const invalid = $('#layout-tools .invalid');
       if (invalid) {
         setEditMode(invalid.id.split('-')[0]);
-        invalid.focus();
+        const panel = invalid.closest('details');
+      if (panel) panel.open = true;
+      invalid.focus();
         return false;
       }
       var v = validateLayout();
@@ -1677,7 +1679,24 @@
     if (state.mode === 'tubing') { n = state.parts.length + ' face' + (state.parts.length === 1 ? '' : 's'); }
     else { n = resp.parts ? (resp.parts.length + ' part(s)') : '1 part'; }
     $('#preview-stats').textContent = [n, t].filter(Boolean).join(' · ');
-    $('#btn-do').disabled = false;   // gcode ready — enable the save/download action
+    $('#btn-do').disabled = !resp.filename;
+    const summary = $('#cut-checks'), check = resp.preflight;
+    summary.replaceChildren();
+    if (check) {
+      const [left,right,bottom,top] = check.margins;
+      const mode = check.manual_tool ? 'Single tool · Load ' : 'Tool changes · ';
+      summary.textContent = mode + check.tools.join(', ') +
+        ' · Z ' + check.z_min + ' to ' + check.z_max + ' in';
+      if (check.margins.some(Boolean)) summary.append(
+        '\nAllow extra XY space beyond stock (in) · Left ' + left + ' · Right ' + right +
+        ' · Bottom ' + bottom + ' · Top ' + top);
+      const note = document.createElement('div');
+      note.className = 'hold';
+      note.textContent = check.blocked.length ? 'Preview only · ' + check.blocked.join('\n') :
+        'Verify G54, wasteboard zero, tool length, travel and clamp clearance before running.';
+      summary.append(note);
+
+    }
     if (resp.tools) CFG.tools = resp.tools;
     show3DPreview(resp);
   }
@@ -1718,7 +1737,7 @@
     viewer.load(resp.gcode, {
       origin: origin,
       stockWidth: W, stockDepth: D,
-      stockHeight: stockH, toolDiameter: state.tool_diameter,
+      stockHeight: stockH, toolDiameter: resp.tools?.[resp.preflight?.manual_tool] || state.tool_diameter,
     });
     dbg('preview', { w: W, d: D });
   }
@@ -1759,7 +1778,26 @@
     var resp = state.lastResponse;
     if (!resp || !resp.filename) return;  // not generated yet
     if (a === 'drive') driveSave(resp.filename);
+    else if (resp.preflight) downloadChecked(resp.filename);
     else doDownload(resp.filename);
+  }
+
+  async function downloadChecked(token) {
+    const response = state.lastResponse;
+    try {
+      const file = await fetch('/download/' + encodeURIComponent(token), {cache: 'no-store'});
+      if (!file.ok) throw new Error(file.status === 409 ?
+        'Team settings changed. Regenerate the preview.' : 'Download unavailable. Regenerate the preview.');
+      const blob = await file.blob();
+      if (response !== state.lastResponse) return;
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = file.headers.get('Content-Disposition')?.match(/filename="?([^";]+)/i)?.[1] || 'Baywatch.nc';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (error) {
+      if (response === state.lastResponse) $('#preview-errors').textContent = error.message;
+    }
   }
 
   function doDownload(token) {
@@ -2236,7 +2274,11 @@
       if (token !== machineRequest) return;
       if (!response.ok) throw new Error(data.error || 'Settings unavailable.');
       machineRevision = data.revision;
-      for (const [key, value] of Object.entries(data.values)) form.elements[key].value = value;
+      for (const [key, value] of Object.entries(data.values)) {
+        const input = form.elements[key];
+        if (input.type === 'checkbox') input.checked = Boolean(value);
+        else input.value = value;
+      }
       submit.hidden = !data.editable;
       status.textContent = !data.editable ? 'Captains, mentors and coaches can edit these settings.'
         : update ? 'Saved for the team.' : '';
@@ -2256,10 +2298,13 @@
     const invalid = form.querySelector('input:invalid');
     if (invalid) {
       $('#machine-status').textContent = 'Enter a value from ' + invalid.min + ' to ' + invalid.max + ' in increments of ' + invalid.step + '.';
+      const panel = invalid.closest('details');
+      if (panel) panel.open = true;
       invalid.focus();
       return;
     }
     const values = Object.fromEntries(Array.from(new FormData(form), ([key, val]) => [key, Number(val)]));
+    for (const box of form.querySelectorAll('input[type=checkbox]')) values[box.name] = Number(box.checked);
     loadMachine({revision: machineRevision, values});
   }
 
@@ -2273,6 +2318,12 @@
     });
     $('#machine-link').onclick = () => gotoStep('settings');
     $('#machine-form').onsubmit = saveMachine;
+    $('#machine-form').oninput = event => {
+      const input = event.target;
+      const tool = input.closest('.cut-tool');
+      if (tool && input.type === 'number') tool.querySelector('[type=checkbox]').checked = false;
+      if (input.name.endsWith('_slot')) $('#machine-form').elements.atc_verified.checked = false;
+    };
     $('#btn-back').addEventListener('click', function () {
       if (state.step === 'settings') {
         if (state.source === 'upload' && history.state.fromJob) history.back();

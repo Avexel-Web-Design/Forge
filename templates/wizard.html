@@ -6,6 +6,7 @@
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='folder7') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
 </head>
 <body data-source="{{ source }}">
     {% if source == 'upload' and request.path != '/settings' and request.args.get('project') %}
@@ -186,6 +187,7 @@
                         </div>
                         {% endfor %}
                     </fieldset>
+                    {% include 'cutting-settings.html' %}
                     <button type="submit" class="btn primary" hidden>Save for team</button>
                     <p id="machine-status" role="status"></p>
                 </form>
@@ -199,6 +201,7 @@
                 <div id="gen-status" class="hint"></div>
                 <div id="preview-result" hidden>
                     <div id="preview-stats"></div>
+                    <div id="cut-checks" aria-live="polite"></div>
                     <div id="viewer-container">
                         <div class="empty-state" id="viewer-empty">G-code preview will appear here</div>
                         <canvas id="gcode-canvas"></canvas>
@@ -343,6 +346,6 @@
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
     {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='folder5') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='folder5') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='checks1') }}"></script>
 </body>
 </html>

@@ -93,7 +93,7 @@ class FileTokenManager:
         self.lock = threading.Lock()
         self.use_session = os.environ.get('VERCEL') == '1'  # Use session storage on Vercel
 
-    def register_file(self, filepath, real_filename):
+    def register_file(self, filepath, real_filename, *, settings_revision=None):
         """
         Register a file and return a secure random token.
 
@@ -107,6 +107,7 @@ class FileTokenManager:
         token = secrets.token_urlsafe(32)
         file_info = {
             'filepath': filepath,
+            'settings_revision': settings_revision,
             'filename': real_filename,
             'created': time.time()
         }
@@ -1142,7 +1143,8 @@ def process_job():
 
         log(f"[JOB] {len(parts_spec)} parts, tool {tool_diameter}, material {material}, thickness {thickness}")
 
-        settings = machine_settings.settings()['values']
+        machine_record = machine_settings.settings()
+        settings = machine_record['values']
         slots = {i: settings[key] for i, key in enumerate(machine_settings.SLOTS, 1)}
         # Pass 1: build + place each part; collect footprints for layout validation.
         prepared = []
@@ -1167,6 +1169,7 @@ def process_job():
             if user_name:
                 pp.user_name = user_name
             pp.tab_spacing = tab_spacing
+            pp.material_key = material
             pp.machine_settings = settings
             pp.tool_slots = slots
             pp.tool_order = order
@@ -1249,10 +1252,15 @@ def process_job():
                                     timestamp=timestamp_str or None,
                                     suggested_filename=job.get('name', 'job'))
 
-        output_path = os.path.join(OUTPUT_FOLDER, secrets.token_hex(16) + '.nc')
-        with open(output_path, 'w') as fh:
-            fh.write(result.gcode)
-        output_token = file_token_manager.register_file(output_path, 'DRAFT-' + result.filename)
+        header = prepared[0]['pp']
+        checks = baywatch.preflight(header, result.gcode, stock_w, stock_h)
+        output_token = None
+        if not checks['blocked']:
+            output_path = os.path.join(OUTPUT_FOLDER, secrets.token_hex(16) + '.nc')
+            with open(output_path, 'w') as fh:
+                fh.write(result.gcode.replace('DRAFT - SIMULATION ONLY', 'VERIFY SETUP BEFORE RUNNING', 1))
+            output_token = file_token_manager.register_file(
+                output_path, 'DRAFT-' + result.filename, settings_revision=machine_record['revision'])
 
         log(f"[JOB] assembled {result.stats['num_parts']} parts, "
             f"{result.stats['total_lines']} lines, {result.stats['cycle_time_display']}")
@@ -1273,6 +1281,7 @@ def process_job():
             'parts': response_parts,
             'tools': {str(slots[n]): tool['diameter'] for n, tool in baywatch.TOOLS.items()},
             'warnings': job_warnings,
+            'preflight': checks,
         })
 
     except ValueError as e:
@@ -1334,6 +1343,10 @@ def download_file(token):
         file_info = file_token_manager.get_file(token)
         if not file_info:
             return jsonify({'error': 'File not found or expired'}), 404
+
+        revision = file_info.get('settings_revision')
+        if revision is not None and revision != machine_settings.settings()['revision']:
+            return jsonify(error='Team settings changed. Regenerate the preview before downloading.'), 409
 
         file_path = file_info['filepath']
         real_filename = file_info['filename']
