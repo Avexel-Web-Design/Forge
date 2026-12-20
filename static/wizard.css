@@ -701,3 +701,14 @@ input { accent-color: var(--accent); }
   #project-tools :is(input,select,.btn) { padding: 4px 7px; }
   #project-tools:has(#save-copy:not([hidden])) { position: static; width: 100%; }
 }
+#entry-folder:not([hidden]) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  flex-basis: 100%; order: 1; color: var(--muted); font-size: 13px;
+}
+#entry-folder [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#folder-menu {
+  position: fixed; z-index: 10; background: var(--panel); padding: 4px;
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px #0008;
+}
+#folder-menu .btn { width: 140px; text-align: left; color: var(--danger); background: transparent; border: 0; }
+#folder-menu .btn:is(:hover,:focus-visible) { background: var(--panel-2); }

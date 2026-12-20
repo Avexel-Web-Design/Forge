@@ -63,11 +63,48 @@ window.teamProjects = async function ({snapshot, restore}) {
     let folder = null;
     const search = $('project-search');
     const entry = $('new-entry');
+    const picker = $('entry-folder');
+    const menu = $('folder-menu');
+    let destination = '';
+    function chooseFolder(value) {
+      destination = value;
+      picker.replaceChildren('Folder');
+      for (const f of ['',...catalog.folders]) {
+        const choice = button(picker, f || 'Unfiled', () => {
+          destination = f;
+          for (const item of picker.children) item.setAttribute('aria-pressed',item === choice);
+        });
+        choice.setAttribute('aria-pressed',f === value);
+      }
+    }
+    function closeMenu() { menu.hidden = true; }
+    document.addEventListener('pointerdown',e => { if (!menu.contains(e.target)) closeMenu(); });
+    document.addEventListener('keydown',e => { if (e.key === 'Escape') closeMenu(); });
+    window.addEventListener('scroll',closeMenu);
+    menu.addEventListener('focusout',closeMenu);
+    function folderMenu(event, name) {
+      event.preventDefault();
+      menu.replaceChildren();
+      const remove = button(menu,'Delete', async () => {
+        closeMenu();
+        await api('/api/projects/folders?name='+encodeURIComponent(name),{method:'DELETE'});
+        catalog = await api(endpoint());
+        if (folder === name) folder = '';
+        chooseFolder(destination === name ? '' : destination);
+        render();
+      });
+      remove.setAttribute('role','menuitem');
+      menu.hidden = false;
+      const rect = event.currentTarget.getBoundingClientRect();
+      menu.style.left = Math.min(event.clientX || rect.left, innerWidth-menu.offsetWidth-8)+'px';
+      menu.style.top = Math.min(event.clientY || rect.bottom, innerHeight-menu.offsetHeight-8)+'px';
+      remove.focus({preventScroll:true});
+    }
     function create(kind) {
       entry.hidden = false;
       entry.dataset.kind = kind;
       $('entry-folder').hidden = kind === 'Folder';
-      options($('entry-folder'), catalog.folders, folder);
+      chooseFolder(folder || '');
       $('entry-name').value = '';
       $('entry-name').placeholder = kind + ' name';
       $('entry-name').focus();
@@ -79,7 +116,7 @@ window.teamProjects = async function ({snapshot, restore}) {
       event.preventDefault();
       const name = $('entry-name').value.trim();
       if (!name) return report('Enter a name.');
-      const submit = entry.querySelector('button');
+      const submit = entry.querySelector('.primary');
       submit.disabled = true;
       try {
         if (entry.dataset.kind === 'Folder') {
@@ -90,7 +127,7 @@ window.teamProjects = async function ({snapshot, restore}) {
           entry.hidden = true;
           render();
         } else {
-          const project = await publish(null,0,{...snapshot(),name,folder:$('entry-folder').value});
+          const project = await publish(null,0,{...snapshot(),name,folder:destination});
           location.assign(url(project.id));
         }
       } catch (error) { report(error.message); }
@@ -107,6 +144,10 @@ window.teamProjects = async function ({snapshot, restore}) {
           render();
         });
         el.setAttribute('aria-pressed',f === folder);
+        if (f) {
+          el.setAttribute('aria-haspopup','menu');
+          el.oncontextmenu = event => folderMenu(event,f);
+        }
       }
       for (const p of catalog.projects) {
         if (folder !== null && p.folder !== folder) continue;
@@ -205,7 +246,10 @@ window.teamProjects = async function ({snapshot, restore}) {
       const result = await publish(copy ? null : id, revision, data, uploads);
       if (copy) { location.assign(url(result.id)); return true; }
       for (const [hash,file] of uploads) files.set(hash,file);
-      saved = current;
+      if (result.folder !== data.folder && folder.value === data.folder) {
+        folder.value = result.folder;
+        saved = JSON.stringify({...JSON.parse(current),folder:result.folder});
+      } else saved = current;
       revision = result.revision;
       mark('Saved · v'+revision);
       return true;

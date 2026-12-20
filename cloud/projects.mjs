@@ -32,9 +32,22 @@ export function projectStore(storage) {
         return new Response(new Blob(query('SELECT data FROM files WHERE hash=? ORDER BY chunk',hash).map(r=>r.data)),{headers:{'Cache-Control':'private, no-store','Content-Type':'application/octet-stream','X-Content-Type-Options':'nosniff'}});
       }
       const [version] = query('SELECT data FROM versions WHERE project=? AND revision=?',id,Number(searchParams.get('version') || project.revision));
-      return version ? json({project,data:JSON.parse(version.data)}) : error('Version unavailable.',404);
+      if (!version) return error('Version unavailable.',404);
+      const data = JSON.parse(version.data);
+      // Folder membership is library metadata, independent of cut history.
+      data.folder = project.folder;
+      return json({project,data});
     }
     if (method === 'DELETE') {
+      if (pathname === '/api/projects/folders') {
+        const name = searchParams.get('name');
+        if (!valid(name)) return error('Choose a folder.');
+        return storage.transactionSync(() => {
+          query("UPDATE projects SET folder='' WHERE folder=? COLLATE NOCASE",name);
+          query('DELETE FROM folders WHERE name=?',name);
+          return json({ok:true});
+        });
+      }
       const p = find();
       if (!p || (!staff && actor!==p.creator)) return error('Only the creator or team leadership can delete this project.',403);
       if (p.revision !== Number(searchParams.get('revision'))) return conflict();
@@ -53,7 +66,6 @@ export function projectStore(storage) {
     if (typeof raw !== 'string' || new TextEncoder().encode(raw).length > 1500000) return error('Project settings too large.',413);
     const data = JSON.parse(raw);
     if (!valid(data.name) || typeof data.folder !== 'string' || !Array.isArray(data.parts)) return error('Invalid project.');
-    if (data.folder && !query('SELECT 1 FROM folders WHERE name=?',data.folder).length) return error('Unknown folder.');
     const files = new Map();
     for (const {hash} of data.parts) {
       if (!/^[a-f0-9]{64}$/.test(hash)) return error('Invalid file reference.');
@@ -69,6 +81,8 @@ export function projectStore(storage) {
       const key = id || crypto.randomUUID();
       const current = id && find();
       if (id && (!current || current.revision !== Number(form.get('revision')))) return conflict();
+      // A folder can be removed while an editor is open or uploading files.
+      const folder = query('SELECT name FROM folders WHERE name=?',data.folder)[0]?.name || '';
       const revision = (current?.revision || 0)+1, now = Date.now();
       for (const [hash,bytes] of files) {
         for (let i=0;i<bytes.byteLength;i+=500000)
@@ -76,8 +90,8 @@ export function projectStore(storage) {
       }
       for (const {hash} of data.parts) query('INSERT OR IGNORE INTO assets VALUES (?,?)',key,hash);
       query('INSERT INTO versions VALUES (?,?,?,?,?)',key,revision,actor,now,raw);
-      query('INSERT INTO projects(id,creator,name,folder,revision,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,folder=excluded.folder,revision=excluded.revision,updated=excluded.updated',key,actor,data.name.trim(),data.folder,revision,now);
-      return json({id:key,revision});
+      query('INSERT INTO projects(id,creator,name,folder,revision,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,folder=excluded.folder,revision=excluded.revision,updated=excluded.updated',key,actor,data.name.trim(),folder,revision,now);
+      return json({id:key,revision,folder});
     });
   };
 }

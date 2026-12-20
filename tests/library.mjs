@@ -17,6 +17,10 @@ try {
   await page.click('#new-entry .primary');
   await page.getByRole('button',{name:'Robot'}).waitFor();
   await page.click('#add-project');
+  const choices = page.getByRole('group',{name:'New project folder'});
+  assert.equal(await choices.getByText('Robot').getAttribute('aria-pressed'),'true');
+  await choices.getByText('Unfiled').click();
+  await choices.getByText('Robot').click();
   await page.fill('#entry-name','Intake');
   await page.click('#new-entry .primary');
   await page.waitForSelector('#all-projects');
@@ -49,11 +53,16 @@ try {
   await page.getByText('Intake plates').click();
   await page.waitForSelector('#parts-list li');
   await page.click('#all-projects');
+  await page.locator('#folders').getByText('Robot').click({button:'right'});
+  await page.getByRole('menuitem',{name:'Delete'}).click();
+  await page.locator('#folders').getByText('Robot').waitFor({state:'detached'});
+  await page.locator('#folders').getByText('Unfiled').click();
   await page.getByText('History').click();
   await page.locator('.version').nth(1).getByText('Restore').click();
   await page.getByText('Confirm restore').click();
   await page.getByText('Saved · v4').waitFor();
   assert.equal(await page.inputValue('#project-name'),'Intake');
+  assert.equal(await page.inputValue('#project-folder'),'');
   await page.waitForSelector('#parts-list li');
   await page.click('#all-projects');
   await page.getByText('Delete').click();

@@ -7,11 +7,12 @@
         </div>
         <form id="new-entry" hidden>
             <input id="entry-name" required maxlength="100">
-            <select id="entry-folder" aria-label="Folder"></select>
+            <div id="entry-folder" role="group" aria-label="New project folder"></div>
             <button class="btn primary">Create</button>
             <button class="btn" type="button" id="cancel-entry">Cancel</button>
         </form>
         <p id="library-status" role="status">Loading projects…</p>
         <nav id="folders" aria-label="Project folders"></nav>
+        <div id="folder-menu" role="menu" hidden></div>
         <div id="projects"></div>
     </main>
