@@ -23,6 +23,11 @@ try {
       assert.deepEqual(await page.locator('.step:visible').evaluateAll(nodes => nodes.map(n => n.dataset.step)), [step]);
       assert.equal(await page.locator('[aria-current="step"]').getAttribute('data-step'), step);
       assert.equal(await page.locator('#wiz-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      const section = await page.locator('.step:visible').boundingBox();
+      const nav = await page.locator('#wiz-body > #wiz-nav').boundingBox();
+      assert.ok(Math.abs(nav.x - section.x) < 1 && Math.abs(nav.width - section.width) < 1);
+      const gap = nav.y - section.y - section.height;
+      assert.ok(gap >= 0 && gap <= 24, 'Actions should immediately follow the visible step');
     };
     await page.goto('http://127.0.0.1:7790/');
     await check('setup');

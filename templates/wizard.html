@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='inline1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='actions1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -169,22 +169,22 @@
                      the person running the job usually can't edit the team config. -->
                 <div id="preview-notes" class="notes" aria-live="polite" hidden></div>
             </section>
-        </main>
 
-        <footer id="wiz-nav">
-            <button type="button" id="btn-back" class="btn" disabled>Back</button>
-            <button type="button" id="btn-next" class="btn primary">Next</button>
-            <!-- Final action (Preview step). Split button: main action + a caret to switch
-                 between Download and Send to Google Drive (caret only when Drive is configured). -->
-            <div id="final-action" class="split-btn" hidden>
-                <button type="button" id="btn-do" class="btn primary" disabled>Download Program</button>
-                <button type="button" id="btn-do-caret" class="btn primary split-caret" aria-label="Choose action" hidden>&#9662;</button>
-                <ul id="do-menu" class="do-menu" role="menu" hidden>
-                    <li role="menuitem" data-action="download">Download Program</li>
-                    <li role="menuitem" data-action="drive">Send to Google Drive</li>
-                </ul>
-            </div>
-        </footer>
+            <nav id="wiz-nav" aria-label="Step navigation">
+                <button type="button" id="btn-back" class="btn" disabled>Back</button>
+                <button type="button" id="btn-next" class="btn primary">Next</button>
+                <!-- Final action (Preview step). Split button: main action + a caret to switch
+                     between Download and Send to Google Drive (caret only when Drive is configured). -->
+                <div id="final-action" class="split-btn" hidden>
+                    <button type="button" id="btn-do" class="btn primary" disabled>Download Program</button>
+                    <button type="button" id="btn-do-caret" class="btn primary split-caret" aria-label="Choose action" hidden>&#9662;</button>
+                    <ul id="do-menu" class="do-menu" role="menu" hidden>
+                        <li role="menuitem" data-action="download">Download Program</li>
+                        <li role="menuitem" data-action="drive">Send to Google Drive</li>
+                    </ul>
+                </div>
+            </nav>
+        </main>
     </div>
 
     {% if source == 'upload' and turnstile_sitekey %}

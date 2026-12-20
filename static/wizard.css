@@ -116,7 +116,7 @@ body[data-source="upload"] #wiz-body {
 }
 #wizard[data-page] { --page-width: 1120px; }
 #wizard[data-page="setup"], #wizard[data-page="parts"] { --page-width: 680px; }
-#wizard[data-page] :is(.step, #wiz-summary) {
+#wizard[data-page] :is(.step, #wiz-summary, #wiz-nav) {
   max-width: var(--page-width);
   margin-inline: auto;
 }
@@ -128,7 +128,6 @@ body[data-source="upload"] #wiz-body {
 #wizard[data-page] #dropzone:is(:hover, :focus-visible, .drag) { border-color: var(--accent); }
 #wizard[data-page] #layout-canvas { display: block; height: clamp(300px, 100dvh - 400px, 880px); }
 #wizard[data-page] #viewer-container { height: clamp(300px, 100dvh - 470px, 820px); }
-#wizard[data-page] #wiz-nav { padding: 14px max(16px, (100% - var(--page-width)) / 2); }
 #wizard[data-page] #wiz-nav > * { flex: 0 1 auto; min-width: min(36vw, 144px); }
 #wizard[data-page] #wiz-nav .btn { min-height: 42px; }
 #wizard[data-page] #btn-back:disabled { visibility: hidden; }
@@ -250,9 +249,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--panel);
+  margin-top: 20px;
 }
 #wiz-nav > .btn { flex: 1; }
 
