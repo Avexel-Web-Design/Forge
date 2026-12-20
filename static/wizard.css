@@ -678,6 +678,7 @@ input { accent-color: var(--accent); }
 #library > .project-line { margin-bottom: 22px; }
 #library input { flex: 1 1 220px; }
 .folder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0; }
+.folder-row[hidden] { display: none; }
 #folders [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 #library article { border-top: 1px solid var(--line); padding: 18px 0; }
 #library article a { font-size: 16px; font-weight: 600; flex: 1 1 190px; }
@@ -713,8 +714,6 @@ input { accent-color: var(--accent); }
 #delete-folder[hidden] { display: block; visibility: hidden; }
 #delete-folder svg { display: block; margin: auto; }
 #delete-folder:is(:hover,:focus-visible) { color: var(--danger); }
-#delete-folder:is(:hover,:focus-visible) svg { fill: currentColor; }
-#delete-folder:is(:hover,:focus-visible) .trash-slots { stroke: var(--bg); }
 #confirm-folder-delete { color: var(--danger); background: var(--panel-2); }
 #folder-confirm:not([hidden]) {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;

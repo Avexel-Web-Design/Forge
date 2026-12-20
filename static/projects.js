@@ -28,7 +28,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     return el;
   }
   function options(select, folders, value) {
-    select.replaceChildren(new Option('Unfiled',''), ...folders.map(f => new Option(f,f)));
+    select.replaceChildren(new Option('No folder',''), ...folders.map(f => new Option(f,f)));
     select.value = value || '';
   }
   async function publish(key, revision, data, files = []) {
@@ -60,7 +60,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
   }
 
   function browse() {
-    let folder = null;
+    let folder = '';
     const search = $('project-search');
     const entry = $('new-entry');
     const picker = $('entry-folder');
@@ -69,17 +69,17 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     function chooseFolder(value) {
       destination = value;
       picker.replaceChildren('Folder');
-      for (const f of ['',...catalog.folders]) {
-        const choice = button(picker, f || 'Unfiled', () => {
-          destination = f;
-          for (const item of picker.children) item.setAttribute('aria-pressed',item === choice);
+      for (const f of catalog.folders) {
+        const choice = button(picker, f, () => {
+          destination = destination === f ? '' : f;
+          for (const item of picker.children) item.setAttribute('aria-pressed',item.textContent === destination);
         });
         choice.setAttribute('aria-pressed',f === value);
       }
     }
     $('delete-folder').onclick = () => {
       if (!folder) return;
-      confirm.querySelector('span').textContent = 'Delete “'+folder+'”? Its projects will move to Unfiled.';
+      confirm.querySelector('span').textContent = 'Delete “'+folder+'”? Its projects will no longer be in a folder.';
       confirm.hidden = false;
       $('cancel-folder-delete').focus();
     };
@@ -102,7 +102,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     function create(kind) {
       entry.hidden = false;
       entry.dataset.kind = kind;
-      $('entry-folder').hidden = kind === 'Folder';
+      $('entry-folder').hidden = kind === 'Folder' || !catalog.folders.length;
       chooseFolder(folder || '');
       $('entry-name').value = '';
       $('entry-name').placeholder = kind + ' name';
@@ -135,19 +135,20 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     function render() {
       confirm.hidden = true;
       $('delete-folder').hidden = !folder;
+      $('folders').closest('.folder-row').hidden = !catalog.folders.length;
       const list = $('projects'), folders = $('folders');
       list.replaceChildren();
       folders.replaceChildren();
       const term = search.value.toLowerCase().trim();
-      for (const f of [null,'',...catalog.folders]) {
-        const el = button(folders, f === null ? 'All projects' : f || 'Unfiled', () => {
-          folder = f;
+      for (const f of catalog.folders) {
+        const el = button(folders, f, () => {
+          folder = folder === f ? '' : f;
           render();
         });
         el.setAttribute('aria-pressed',f === folder);
       }
       for (const p of catalog.projects) {
-        if (folder !== null && p.folder !== folder) continue;
+        if (folder && p.folder !== folder) continue;
         if (!(p.name + ' ' + p.folder).toLowerCase().includes(term)) continue;
         const row = document.createElement('article');
         const header = document.createElement('div');
@@ -156,7 +157,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
         link.href = url(p.id);
         link.textContent = p.name;
         const info = document.createElement('small');
-        info.textContent = [p.folder || 'Unfiled', 'v' + p.revision, date(p.updated)].join(' · ');
+        info.textContent = [p.folder, 'v' + p.revision, date(p.updated)].filter(Boolean).join(' · ');
         const detail = document.createElement('div');
         header.append(link,info);
         button(header,'History',async el => {
@@ -187,7 +188,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       }
       report(list.childElementCount ? '' : term ? 'No matching projects.' : 'No projects here yet.');
     }
-    search.oninput = () => { folder = null; render(); };
+    search.oninput = () => { folder = ''; render(); };
     render();
   }
 
