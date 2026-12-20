@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Forge · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='forgebar1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='tabs1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
 </head>
 <body data-source="{{ source }}">
@@ -160,40 +160,50 @@
             <section class="step" data-step="settings" hidden>
                 <h2>Machine settings</h2>
                 <p class="hint">AltMill MK2 4×4 · Shared by the entire team. Changes apply to newly generated programs.</p>
-                <section id="receiver-settings" hidden>
-                    <h3>AltMill receiver</h3>
-                    <p id="receiver-status" class="hint" role="status"></p>
-                    <div id="cnc-admin" hidden>
-                        <button type="button" class="btn small" id="cnc-pair">Pair receiver</button>
-                        <button type="button" class="btn small" id="cnc-revoke">Revoke access</button>
-                        <p class="hint">Copy the code and choose Pair from clipboard on the laptop within five minutes.</p>
-                        <p id="cnc-code"></p>
+                <div class="settings-layout">
+                    <div id="settings-tabs" role="tablist" aria-label="Machine settings" aria-orientation="vertical"></div>
+                    <div class="settings-content">
+                        <form id="machine-form" novalidate>
+                            <fieldset disabled>
+                                <legend>Through cuts</legend>
+                                <label>Wasteboard penetration (in)
+                                    <input name="wasteboard" type="number" min="0" max="0.02" step="0.0001" required>
+                                </label>
+                            </fieldset>
+                            <fieldset disabled>
+                                <legend>Tool changer</legend>
+                                <p class="hint">Match tool numbers to the controller. Material limits still apply.</p>
+                                {% for key, name, maximum in [('detail', '.125″ detail endmill', 0.05), ('main', '.25″ main endmill', 0.1), ('drill', '.201″ drill', 0.05)] %}
+                                <div class="tool-settings">
+                                    <strong>{{ name }}</strong>
+                                    <label>Tool number<input name="{{ key }}_slot" type="number" min="1" max="99" step="1" required></label>
+                                    <label>Max {{ 'peck' if key == 'drill' else 'contour pass' }} (in)<input name="{{ key }}_step" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>
+                                </div>
+                                {% endfor %}
+                            </fieldset>
+                            {% include 'cutting-settings.html' %}
+                            <button type="submit" class="btn primary" hidden>Save for team</button>
+                            <p id="machine-status" role="status"></p>
+                        </form>
+                        <section id="receiver-settings" hidden>
+                            <h3>AltMill receiver</h3>
+                            <p id="receiver-status" class="hint" role="status"></p>
+                            <div id="cnc-admin" hidden>
+                                <button type="button" class="btn small" id="cnc-pair">Pair receiver</button>
+                                <button type="button" class="btn small" id="cnc-revoke">Revoke access</button>
+                                <p class="hint">Copy the code and choose Pair from clipboard on the laptop within five minutes.</p>
+                                <p id="cnc-code"></p>
+                            </div>
+                            <h3>Delivery history</h3>
+                            <ol id="cnc-history"></ol>
+                        </section>
+                        <section id="onshape-settings" hidden>
+                            <h3>Onshape</h3>
+                            <p class="hint">Onshape calls this year · {{ api_calls }} / ~{{ api_limit }}</p>
+                            {% if api_calls >= api_limit * 0.8 %}<strong role="alert">API budget low. Use DXF upload.</strong>{% endif %}
+                        </section>
                     </div>
-                </section>
-                <form id="machine-form" novalidate>
-                    <fieldset disabled>
-                        <legend>Through cuts</legend>
-                        <label>Wasteboard penetration (in)
-                            <input name="wasteboard" type="number" min="0" max="0.02" step="0.0001" required>
-                        </label>
-                    </fieldset>
-                    <fieldset disabled>
-                        <legend>Tool changer</legend>
-                        <p class="hint">Match tool numbers to the controller. Material limits still apply.</p>
-                        {% for key, name, maximum in [('detail', '.125″ detail endmill', 0.05), ('main', '.25″ main endmill', 0.1), ('drill', '.201″ drill', 0.05)] %}
-                        <div class="tool-settings">
-                            <strong>{{ name }}</strong>
-                            <label>Tool number<input name="{{ key }}_slot" type="number" min="1" max="99" step="1" required></label>
-                            <label>Max {{ 'peck' if key == 'drill' else 'contour pass' }} (in)<input name="{{ key }}_step" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>
-                        </div>
-                        {% endfor %}
-                    </fieldset>
-                    {% include 'cutting-settings.html' %}
-                    <button type="submit" class="btn primary" hidden>Save for team</button>
-                    <p id="machine-status" role="status"></p>
-                </form>
-                <p class="hint">Onshape calls this year · {{ api_calls }} / ~{{ api_limit }}</p>
-                {% if api_calls >= api_limit * 0.8 %}<strong role="alert">API budget low. Use DXF upload.</strong>{% endif %}
+                </div>
             </section>
 
             <!-- ===== PREVIEW ===== -->
@@ -236,12 +246,8 @@
                             </select>
                         </div>
                     </div>
-                    <p class="hint"><span id="origin-readout"></span> Drag to orbit, scroll to zoom.</p>
                 </div>
-                <details id="cnc" hidden>
-                    <summary>AltMill · <span id="cnc-state">Connecting…</span> · Delivery history</summary>
-                    <ol id="cnc-history"></ol>
-                </details>
+                <div id="cnc-state" class="hint"></div>
                 <div id="cnc-message" class="hint" role="status"></div>
                 <div id="preview-errors" class="errors" aria-live="polite"></div>
                 <!-- Settings PenguinCAM adapted to fit this part. Advisory, not a failure:
@@ -352,7 +358,7 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='receiver3') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='receiver3') }}"></script>
+    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='tabs1') }}"></script>{% endif %}
+    <script src="{{ url_for('static', filename='wizard.js', v='tabs1') }}"></script>
 </body>
 </html>

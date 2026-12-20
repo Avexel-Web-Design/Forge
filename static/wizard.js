@@ -341,7 +341,10 @@
     var order = steps();
     var settingsOpen = name === 'settings';
     $('#machine-link').setAttribute('aria-current', settingsOpen ? 'page' : 'false');
-    if (settingsOpen) { loadMachine(); refreshReceiver(); }
+    if (settingsOpen) {
+      loadMachine();
+      if (!$('#receiver-settings').hidden) refreshReceiver();
+    }
     else $('#cnc-code').textContent = '';
     if (name === 'toolpaths') renderToolpaths();
     var idx = order.indexOf(name);
@@ -406,7 +409,8 @@
       const invalid = $('#layout-tools .invalid');
       if (invalid) {
         setEditMode(invalid.id.split('-')[0]);
-        const panel = invalid.closest('details');
+        document.getElementById(invalid.closest('fieldset').getAttribute('aria-labelledby')).click();
+      const panel = invalid.closest('details');
       if (panel) panel.open = true;
       invalid.focus();
         return false;
@@ -1735,8 +1739,6 @@
       stockH = state.thickness;
     }
     const origin = resp.origin || {x: 0, y: 0};
-    $('#origin-readout').textContent = 'G54 from stock lower left · X ' + displayLength(origin.x) +
-      ' Y ' + displayLength(origin.y) + ' ' + state.thicknessUnit + ' · Z0 at wasteboard.';
     viewer.load(resp.gcode, {
       origin: origin,
       stockWidth: W, stockDepth: D,
@@ -2205,13 +2207,61 @@
   }
 
   var machineRevision, machineRequest = 0;
+  function setupSettingsTabs() {
+    const list = $('#settings-tabs'), form = $('#machine-form');
+    const panels = [...form.querySelectorAll('fieldset'), $('#receiver-settings'), $('#onshape-settings')];
+    function select(index) {
+      panels.forEach((panel,i) => {
+        panel.hidden = i !== index;
+        list.children[i].setAttribute('aria-selected', String(i === index));
+        list.children[i].tabIndex = i === index ? 0 : -1;
+      });
+      form.hidden = !form.contains(panels[index]);
+      if (!$('#receiver-settings').hidden) refreshReceiver();
+      else $('#cnc-code').textContent = '';
+    }
+    panels.forEach((panel,i) => {
+      panel.id ||= 'settings-panel-'+i;
+      panel.setAttribute('role','tabpanel');
+      const tab = document.createElement('button');
+      tab.id = 'settings-tab-'+i;
+      tab.type = 'button';
+      tab.textContent = panel.querySelector('legend,h3').textContent;
+      tab.setAttribute('role','tab');
+      tab.setAttribute('aria-controls',panel.id);
+      panel.setAttribute('aria-labelledby',tab.id);
+      tab.onclick = () => select(i);
+      tab.onkeydown = event => {
+        const n = panels.length;
+        const next = {ArrowUp:(i+n-1)%n,ArrowDown:(i+1)%n,Home:0,End:n-1}[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        select(next);
+        list.children[next].focus();
+      };
+      list.append(tab);
+    });
+    select(0);
+    setInterval(() => {
+      if (state.step === 'settings' && !document.hidden && !$('#receiver-settings').hidden) refreshReceiver();
+    }, 5000);
+  }
+
   async function refreshReceiver() {
-    const panel = $('#receiver-settings'), status = $('#receiver-status');
+    const status = $('#receiver-status');
     try {
       const res = await fetch('/api/cnc/status', {cache:'no-store'});
       if (!res.ok) throw new Error();
       const data = await res.json();
-      panel.hidden = false;
+      const history = $('#cnc-history');
+      history.replaceChildren(...data.jobs.map(job => {
+        const item = document.createElement('li');
+        const name = (job.folder ? job.folder+' / ' : '')+job.name.slice(0,-3)+'-'+job.id.slice(0,8)+'.nc';
+        const time = new Date(job.delivered || job.created).toLocaleString([], {dateStyle:'medium',timeStyle:'short'});
+        item.textContent = (job.delivered ? 'Delivered' : 'Queued')+' · '+name+' · '+time;
+        return item;
+      }));
+      if (!data.jobs.length) history.textContent = 'No deliveries yet.';
       status.textContent = !data.paired ? 'Not paired' : data.online ? 'Online' : 'Paired · Offline';
       $('#cnc-admin').hidden = !data.staff;
       $('#cnc-revoke').disabled = !data.paired;
@@ -2228,7 +2278,10 @@
           await refreshReceiver();
         } catch { output.textContent = 'Could not update receiver access. Try again.'; }
       };
-    } catch { panel.hidden = true; }
+    } catch {
+      status.textContent = 'Receiver status unavailable.';
+      $('#cnc-admin').hidden = true;
+    }
   }
 
   async function loadMachine(update) {
@@ -2270,6 +2323,7 @@
     const invalid = form.querySelector('input:invalid');
     if (invalid) {
       $('#machine-status').textContent = 'Enter a value from ' + invalid.min + ' to ' + invalid.max + ' in increments of ' + invalid.step + '.';
+      document.getElementById(invalid.closest('fieldset').getAttribute('aria-labelledby')).click();
       const panel = invalid.closest('details');
       if (panel) panel.open = true;
       invalid.focus();
@@ -2292,6 +2346,7 @@
       event.preventDefault();
       if (state.step !== 'settings') gotoStep('settings');
     };
+    setupSettingsTabs();
     $('#machine-form').onsubmit = saveMachine;
     $('#machine-form').oninput = event => {
       const input = event.target;

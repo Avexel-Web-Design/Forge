@@ -24,6 +24,26 @@ try {
     await route.fulfill({ status: res.status, json: await res.json() });
   });
   await page.goto(base + '/settings');
+  const receiver = page.getByRole('tab',{name:'AltMill receiver'});
+  await page.waitForSelector('#machine-form input:enabled');
+  await page.setViewportSize({width:390,height:844});
+  const tabs = page.getByRole('tab');
+  assert.equal(await tabs.count(),6);
+  await tabs.first().focus();
+  for (let i=0; i<6; i++) {
+    assert.equal(await tabs.nth(i).getAttribute('aria-selected'),'true');
+    assert.equal(await page.getByRole('tabpanel').count(),1);
+    assert.ok(await page.locator('.settings-layout').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.keyboard.press('ArrowDown');
+  }
+  await page.setViewportSize({width:1280,height:720});
+  await page.fill('[name=wasteboard]', '0.009');
+  await page.getByRole('tab',{name:'Tool changer'}).click();
+  await page.click('#machine-form button[type=submit]');
+  await page.getByText('Saved for the team.').waitFor();
+  await page.getByRole('tab',{name:'Through cuts'}).click();
+  assert.equal(await page.inputValue('[name=wasteboard]'),'0.009');
+  await receiver.click();
   await page.click('#cnc-pair');
   await page.waitForFunction(() => document.querySelector('#cnc-code').textContent.length === 36);
   const poll = async (key, ack = '') =>
@@ -81,6 +101,10 @@ try {
     );
     await poll(secret, job.id);
     await page.getByText(/Delivered · AltMill/).waitFor();
+    assert.equal(await page.isVisible('#cnc-history'),false);
+    await page.goto(base + '/settings');
+    await receiver.click();
+    await page.locator('#cnc-history').getByText(/Delivered · Robot/).waitFor();
   }
 } finally {
   await browser.close();

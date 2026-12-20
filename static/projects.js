@@ -304,7 +304,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     };
     if (preview) setupReceiver();
     function setupReceiver() {
-      const send = $('cnc-send'), panel = $('cnc'), message = $('cnc-message');
+      const send = $('cnc-send'), message = $('cnc-message');
       let busy = false, paired = false, tracking, polling = false;
       const post = (action, body) => api('/api/cnc/'+action, {
         method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
@@ -320,20 +320,14 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
         try {
           const status = await api('/api/cnc/status');
           paired = status.paired;
-          panel.hidden = false;
-          $('cnc-state').textContent = !paired ? 'Not paired' : status.online ? 'Online' : 'Offline · sends will queue';
-          $('cnc-history').replaceChildren(...status.jobs.map(job => {
-            const item = document.createElement('li');
+          $('cnc-state').textContent = paired ? (status.online ? 'AltMill · Online' : 'AltMill · Offline · Sends will queue') : '';
+          const job = status.jobs.find(job => job.id === tracking);
+          if (job) {
             const label = (job.folder ? job.folder+' / ' : '')+job.name.slice(0,-3)+'-'+job.id.slice(0,8)+'.nc';
-            const state = job.delivered ? 'Delivered' : 'Queued';
-            item.textContent = state+' · '+label+' · '+date(job.delivered || job.created);
-            if (job.id === tracking) message.textContent = state+' · AltMill · '+label;
-            return item;
-          }));
-          if (!status.jobs.length) $('cnc-history').textContent = 'No deliveries yet.';
+            message.textContent = (job.delivered ? 'Delivered' : 'Queued')+' · AltMill · '+label;
+          }
         } catch {
           paired = false;
-          panel.hidden = false;
           $('cnc-state').textContent = 'Connection unavailable';
         } finally {
           send.disabled = busy || !paired || $('btn-do').disabled || !preview()?.filename;
