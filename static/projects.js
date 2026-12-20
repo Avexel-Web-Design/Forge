@@ -1,5 +1,5 @@
 // Shared team projects. Geometry and operations belong to the same revision.
-window.teamProjects = async function ({snapshot, restore}) {
+window.teamProjects = async function ({snapshot, restore, preview}) {
   const $ = id => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   let id = params.get('project');
@@ -275,6 +275,73 @@ window.teamProjects = async function ({snapshot, restore}) {
     $('all-projects').onclick = async () => {
       if (await flush() && capture() === saved) location.assign('/');
     };
+    if (preview) setupReceiver();
+    function setupReceiver() {
+      const send = $('cnc-send'), panel = $('cnc'), message = $('cnc-message');
+      let busy = false, paired = false, tracking, polling = false;
+      const post = (action, body) => api('/api/cnc/'+action, {
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+      });
+      function sync() {
+        send.hidden = $('final-action').hidden;
+        send.disabled = busy || !paired || $('btn-do').disabled || !preview()?.filename;
+        if (!send.hidden && !document.hidden) refresh();
+      }
+      async function refresh() {
+        if (polling) return;
+        polling = true;
+        try {
+          const status = await api('/api/cnc/status');
+          paired = status.paired;
+          panel.hidden = false;
+          $('cnc-state').textContent = !paired ? 'Not paired' : status.online ? 'Online' : 'Offline · sends will queue';
+          $('cnc-admin').hidden = !status.staff;
+          $('cnc-history').replaceChildren(...status.jobs.map(job => {
+            const item = document.createElement('li');
+            const label = (job.folder ? job.folder+' / ' : '')+job.name.slice(0,-3)+'-'+job.id.slice(0,8)+'.nc';
+            const state = job.delivered ? 'Delivered' : 'Queued';
+            item.textContent = state+' · '+label+' · '+date(job.delivered || job.created);
+            if (job.id === tracking) message.textContent = state+' · AltMill · '+label;
+            return item;
+          }));
+          if (!status.jobs.length) $('cnc-history').textContent = 'No deliveries yet.';
+        } catch {
+          paired = false;
+          panel.hidden = false;
+          $('cnc-state').textContent = 'Connection unavailable';
+        } finally {
+          send.disabled = busy || !paired || $('btn-do').disabled || !preview()?.filename;
+          polling = false;
+        }
+      }
+      for (const action of ['pair','revoke']) $('cnc-'+action).onclick = async () => {
+        if (paired && !confirm(action==='pair' ? 'Pairing a new receiver will replace the current one and transfer pending jobs.' : 'Disconnect the receiver? Pending jobs will remain queued.')) return;
+        try {
+          const result = await post(action);
+          $('cnc-code').textContent = result.code ? result.code : 'Receiver disconnected.';
+          await refresh();
+        } catch (error) { $('cnc-code').textContent = error.message; }
+      };
+      send.onclick = async () => {
+        const response = preview();
+        if (send.disabled || !response?.filename) return;
+        busy = send.disabled = true;
+        tracking = null;
+        message.textContent = 'Sending to AltMill…';
+        try {
+          if (!await flush() || capture() !== saved || preview() !== response)
+            throw new Error('Save the project and regenerate the preview first.');
+          tracking = (await post('send',{id,revision,token:response.filename})).id;
+          message.textContent = 'Queued for AltMill';
+        } catch (error) { message.textContent = error.message; }
+        finally { busy = false; sync(); }
+      };
+      const observer = new MutationObserver(sync);
+      for (const target of ['final-action','btn-do'])
+        observer.observe($(target),{attributes:true,attributeFilter:['hidden','disabled']});
+      setInterval(sync,5000);
+      sync();
+    }
     $('save-copy').onclick = () => flush(true);
     $('open-latest').onclick = () => location.reload();
   }

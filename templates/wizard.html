@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='folder7') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='cnc1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
 </head>
 <body data-source="{{ source }}">
@@ -237,6 +237,17 @@
                     </div>
                     <p class="hint"><span id="origin-readout"></span> Drag to orbit, scroll to zoom.</p>
                 </div>
+                <details id="cnc" hidden>
+                    <summary>AltMill · <span id="cnc-state">Connecting…</span> · Delivery history</summary>
+                    <div id="cnc-admin" hidden>
+                        <button type="button" class="btn small" id="cnc-pair">Pair receiver</button>
+                        <button type="button" class="btn small" id="cnc-revoke">Revoke access</button>
+                        <p class="hint">Copy the code and choose Pair from clipboard on the laptop within five minutes.</p>
+                        <p id="cnc-code"></p>
+                    </div>
+                    <ol id="cnc-history"></ol>
+                </details>
+                <div id="cnc-message" class="hint" role="status"></div>
                 <div id="preview-errors" class="errors" aria-live="polite"></div>
                 <!-- Settings PenguinCAM adapted to fit this part. Advisory, not a failure:
                      the person running the job usually can't edit the team config. -->
@@ -248,6 +259,7 @@
                 <button type="button" id="btn-next" class="btn primary">Next</button>
                 <!-- Final action (Preview step). Split button: main action + a caret to switch
                      between Download and Send to Google Drive (caret only when Drive is configured). -->
+                <button type="button" id="cnc-send" class="btn" hidden disabled>Send to CNC</button>
                 <div id="final-action" class="split-btn" hidden>
                     <button type="button" id="btn-do" class="btn primary" disabled>Download Program</button>
                     <button type="button" id="btn-do-caret" class="btn primary split-caret" aria-label="Choose action" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -345,7 +357,7 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='folder5') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='checks1') }}"></script>
+    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='cnc1') }}"></script>{% endif %}
+    <script src="{{ url_for('static', filename='wizard.js', v='cnc1') }}"></script>
 </body>
 </html>

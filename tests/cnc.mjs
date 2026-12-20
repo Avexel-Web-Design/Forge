@@ -1,0 +1,71 @@
+// Run against an isolated Flask test instance with a commissioned fixture.
+import { chromium } from 'playwright-core';
+import assert from 'node:assert/strict';
+import { connectProjects, testStore } from './project-store.mjs';
+import { enqueue } from '../cloud/cnc.mjs';
+
+const store = testStore();
+const base = 'http://127.0.0.1:7791';
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await connectProjects(page, store);
+  await page.route('**/api/cnc/**', async (route) => {
+    const req = route.request();
+    const request = new Request(req.url(), {
+      method: req.method(),
+      headers: { 'X-Cam-Account': '1', 'X-Cam-Staff': '1' },
+      body: req.postDataBuffer() ?? undefined,
+    });
+    const res = req.url().endsWith('/send')
+      ? await enqueue(request, fetch, store)
+      : await store(request);
+    await route.fulfill({ status: res.status, json: await res.json() });
+  });
+  await page.goto(base);
+  await page.click('#add-folder');
+  await page.fill('#entry-name', 'Robot');
+  await page.click('#new-entry .primary');
+  await page.getByRole('button', { name: 'Robot' }).waitFor();
+  await page.click('#add-project');
+  await page.fill('#entry-name', 'Intake');
+  await page.click('#new-entry .primary');
+  await page.waitForSelector('#all-projects');
+  await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
+  await page.waitForSelector('#parts-list li');
+  await page.click('#btn-next');
+  await page.click('#btn-next');
+  await page.click('#auto-cuts');
+  const result = page.waitForResponse('**/process-job');
+  await page.click('#btn-next');
+  const program = await (await result).json();
+  assert.ok(program.filename, JSON.stringify(program.preflight || program.error));
+  await page.click('#cnc summary');
+  await page.click('#cnc-pair');
+  await page.waitForFunction(() => document.querySelector('#cnc-code').textContent.length === 36);
+  const poll = async (key, ack = '') =>
+    (
+      await store(
+        new Request(base + '/api/cnc/device', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + key, 'X-Delivered': ack },
+        }),
+      )
+    ).json();
+  const { secret } = await poll(await page.textContent('#cnc-code'));
+  await page.click('#cnc-send');
+  await page.getByText(/Queued · AltMill/).waitFor();
+  const job = await poll(secret);
+  assert.equal(job.folder, 'Robot');
+  assert.equal(job.name, 'Intake.nc');
+  const download = await fetch(base + '/download/' + program.filename);
+  assert.deepEqual(
+    Buffer.concat(job.chunks.map((chunk) => Buffer.from(chunk, 'base64'))),
+    Buffer.from(await download.arrayBuffer()),
+  );
+  await poll(secret, job.id);
+  await page.getByText(/Delivered · AltMill/).waitFor();
+} finally {
+  await browser.close();
+}

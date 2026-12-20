@@ -97,3 +97,18 @@ project and its history, retaining its records and files in storage.
 For local development, Flask alone has no Worker storage. The local editor can
 run without saving. With Flask on port 7790, run `node tests/library.mjs` and
 `npm run test:pages` to exercise the project API against temporary SQLite.
+
+## AltMill file delivery
+
+See [Baywatch Receiver](receiver/README.md) for Windows setup, pairing and
+build instructions. Send to CNC uses the same checked program as Download.
+The Worker retrieves it directly from the private Flask origin. The team
+Projects Durable Object stores the queue and the latest 100 delivery receipts.
+No new binding is needed. Only the exact device endpoint accepts a receiver
+credential without Dashboard login. Pairing and revocation require team staff.
+
+Run the Worker tests with Node 26 and `npm test`. With the Python environment
+active and Chromium installed, run `bash tests/cnc.sh` to test a real generated
+program against temporary machine settings and SQLite on loopback port 7791.
+Set CHROMIUM to the browser executable if it is outside /usr/bin/chromium.
+The fixture settings are for automated tests only.

@@ -1345,6 +1345,8 @@ def download_file(token):
             return jsonify({'error': 'File not found or expired'}), 404
 
         revision = file_info.get('settings_revision')
+        if request.headers.get('X-Cam-Transfer') and revision is None:
+            return jsonify(error='Preview the Baywatch job first.'), 409
         if revision is not None and revision != machine_settings.settings()['revision']:
             return jsonify(error='Team settings changed. Regenerate the preview before downloading.'), 409
 

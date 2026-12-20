@@ -1,3 +1,4 @@
+import { enqueue } from './cnc.mjs';
 import { projectStore } from './projects.mjs';
 import { Container, getContainer } from "@cloudflare/containers";
 import { gate } from "./access.mjs";
@@ -17,10 +18,16 @@ Cam.outboundByHost = {
 export default {
   fetch(request, env) {
     if (!env.CAM_ORIGIN_KEY || !env.FLASK_SECRET_KEY) return new Response("Not configured", {status: 503});
-    return gate(request, env, req =>
-      new URL(req.url).pathname.startsWith("/api/projects")
-        ? env.PROJECTS.getByName("team-7790").fetch(req)
-        : getContainer(env.CAM, "team-7790").fetch(req));
+    const url = new URL(request.url);
+    const store = req => env.PROJECTS.getByName("team-7790").fetch(req);
+    const origin = req => getContainer(env.CAM, "team-7790").fetch(req);
+    if (url.origin === 'https://cam.frc7790.com' && url.pathname === '/api/cnc/device')
+      return store(request);
+    return gate(request, env, req => {
+      if (url.pathname === '/api/cnc/send') return enqueue(req,origin,store);
+      if (url.pathname.startsWith('/api/cnc/') || url.pathname.startsWith('/api/projects')) return store(req);
+      return origin(req);
+    });
   }
 };
 

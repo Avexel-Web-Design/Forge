@@ -1,3 +1,4 @@
+import { cncStore } from './cnc.mjs';
 // One SQLite Durable Object per team. Publish each revision and its files atomically.
 export function projectStore(storage) {
   const query = (sql, ...args) => [...storage.sql.exec(sql, ...args)];
@@ -10,7 +11,9 @@ export function projectStore(storage) {
   const error = (message,status=400) => json({error:message},status);
   const conflict = () => error('Another teammate saved changes. Open the latest version or save your edits as a copy.',409);
   const valid = s => typeof s === 'string' && s.trim() && s.length <= 100;
+  const cnc = cncStore(query,storage);
   return async request => {
+    if (new URL(request.url).pathname.startsWith('/api/cnc/')) return cnc(request);
     const actor = request.headers.get('X-Cam-Account');
     const staff = request.headers.get('X-Cam-Staff') === '1';
     if (!actor) return error('Sign in first.',403);

@@ -2373,6 +2373,7 @@
     if (state.source === 'upload' && firstPage !== 'settings' && $('#library')) {
       const fields = ['material','thickness','thicknessUnit','tab_spacing','origin','originAnchor','stock','parts'];
       window.teamProjects({
+        preview: () => state.lastResponse,
         snapshot: () => ({
           ...Object.fromEntries(fields.map(key => [key,state[key]])), toolOrder: [...toolOrder]
         }),

@@ -721,3 +721,11 @@ input { accent-color: var(--accent); }
   padding: 12px; background: var(--panel); border-radius: 10px; margin-bottom: 16px;
 }
 #folder-confirm span { margin-right: auto; overflow-wrap: anywhere; }
+
+#cnc { margin-top: 14px; }
+#cnc summary { cursor: pointer; }
+#cnc-admin { margin-top: 12px; }
+#cnc-code { overflow-wrap: anywhere; user-select: all; }
+#cnc-history { max-height: 12rem; overflow: auto; overflow-wrap: anywhere; line-height: 1.7; }
+#cnc-send[hidden] { display: none; }
+#wizard[data-page] #wiz-nav:has(#cnc-send:not([hidden])) > * { flex: 1 1 0; }
