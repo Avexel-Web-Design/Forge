@@ -1598,6 +1598,7 @@
     var job = {
       material: state.material, tool_diameter: state.tool_diameter, machine_id: state.machine_id,
       thickness: state.thickness, tab_spacing: state.tab_spacing,
+      tool_order: $('#tool-order').value.split(','),
       origin: state.origin,
       stock: { custom: state.stock.custom, width: bb.w, height: bb.h },
       name: jobFilename(), parts: [],

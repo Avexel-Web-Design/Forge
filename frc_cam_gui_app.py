@@ -1078,6 +1078,10 @@ def process_job():
         except (ValueError, TypeError):
             return jsonify({'error': 'Invalid job JSON'}), 400
 
+        order = job.get('tool_order', list(baywatch.CUTTERS))
+        if (not isinstance(order, list) or not all(isinstance(t, str) for t in order)
+                or sorted(order) != sorted(baywatch.CUTTERS)):
+            return jsonify({'error': 'Choose each tool exactly once.'}), 400
         parts_spec = job.get('parts', [])
         if not parts_spec:
             return jsonify({'error': 'Job has no parts'}), 400
@@ -1159,6 +1163,7 @@ def process_job():
             pp.tab_spacing = tab_spacing
             pp.machine_settings = settings
             pp.tool_slots = slots
+            pp.tool_order = order
             pp.sacrifice_board_depth = settings['wasteboard']
             pp.cut_depth = -pp.sacrifice_board_depth
             pp.peck_drill_depth = min(pp.peck_drill_depth, settings['drill_step'])

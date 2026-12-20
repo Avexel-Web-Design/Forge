@@ -179,7 +179,13 @@ def emit(pp, lines, jobs, emit_phase):
         ox, oy = pp.work_origin
         lines.append(f'(G54 ORIGIN FROM STOCK LOWER LEFT: X{ox:.4f} Y{oy:.4f} IN)')
     active = None
-    for group, number in PHASES:
+    phases = PHASES
+    if getattr(pp, 'tool_order', None):
+        priority = [CUTTERS[name]['number'] for name in pp.tool_order]
+        # Complete internal work across the sheet before releasing any parts.
+        phases = sorted(PHASES, key=lambda phase: (
+            phase[0].endswith('perimeter'), priority.index(phase[1])))
+    for group, number in phases:
         if not any(job.get(group) for job in jobs):
             continue
         number = pp.tool_slots.get(number, number) if hasattr(pp, 'tool_slots') else number

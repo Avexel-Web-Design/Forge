@@ -18,13 +18,13 @@ def sheet(diameter=.125):
     return io.BytesIO(stream.getvalue().encode())
 
 
-def submit(material='plywood', diameter=.125):
+def submit(material='plywood', diameter=.125, **options):
     limiter.reset()
     client = app.test_client()
     with client.session_transaction() as session:
         session['app_verified'] = True
     job = dict(parts=[dict(file_index=0, place_x=x) for x in (0, 6)],
-               tool_diameter=.25, material=material, thickness=.25)
+               tool_diameter=.25, material=material, thickness=.25, **options)
     return client.post('/process-job', data={'job': json.dumps(job),
                                              'file_0': (sheet(diameter), 'coupon.dxf')})
 
@@ -146,3 +146,11 @@ def test_circle_defaults(diameter, op, tool):
         assert 'G0 X2.0000 Y1.0000' in phase
     else:
         assert 'G0 X2.0000 Y1.0000' not in code
+
+
+def test_job_tool_order():
+    code = submit(tool_order=['drill', 'detail', 'main']).json['gcode']
+    assert [line for line in code.splitlines() if line.startswith('M6')] == [
+        'M6 T3', 'M6 T1', 'M6 T2']
+    assert code.index('INTERIOR') < code.index('PERIMETER')
+    assert submit(tool_order=['main', 'main', 'drill']).status_code == 400
