@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='player1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='setup2') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -17,9 +17,8 @@
             </div>
             <ol id="stepbar" aria-label="Steps">
                 <li data-step="setup" data-num="1" class="active" role="button" tabindex="0">Setup</li>
-                <li data-step="parts" data-num="2" role="button" tabindex="0">Parts</li>
-                <li data-step="layout" data-num="3" role="button" tabindex="0">Layout</li>
-                <li data-step="preview" data-num="4" role="button" tabindex="0">Preview</li>
+                <li data-step="layout" data-num="2" role="button" tabindex="0">Layout</li>
+                <li data-step="preview" data-num="3" role="button" tabindex="0">Preview</li>
             </ol>
         </header>
 
@@ -81,13 +80,10 @@
                         <span>Machine the far end to length</span>
                     </label>
                 </div>
-            </section>
 
-            <!-- ===== PARTS ===== -->
-            <section class="step" data-step="parts" hidden>
-                <h2>Parts</h2>
+                <h3>Parts</h3>
                 <div id="upload-source">
-                    <div id="dropzone" tabindex="0" role="button" aria-describedby="parts-errors">
+                    <div id="dropzone" tabindex="0" role="button" aria-describedby="setup-errors">
                         <p>Drop a DXF here or click to browse</p>
                         <input type="file" id="f-dxf" accept=".dxf" hidden>
                     </div>
@@ -97,7 +93,7 @@
                     <p class="hint">Pick a planar face in the model — it imports automatically, then you can pick another.</p>
                 </div>
                 <p class="hint" id="parts-mode-note"></p>
-                <div id="parts-errors" class="errors" role="alert"></div>
+                <div id="setup-errors" class="errors" role="alert"></div>
                 <ul id="parts-list" aria-live="polite"></ul>
             </section>
 
@@ -265,6 +261,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='player1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='setup2') }}"></script>
 </body>
 </html>

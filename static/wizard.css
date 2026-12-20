@@ -96,7 +96,7 @@ body[data-source="upload"] #wiz-body {
   padding: clamp(16px, 3vw, 40px);
 }
 #wizard[data-page] { --page-width: 1120px; }
-#wizard[data-page="setup"], #wizard[data-page="parts"] { --page-width: 680px; }
+.step h3 { margin: 24px 0 10px; font-size: 16px; }
 #wizard[data-page] :is(.step, #wiz-nav) {
   max-width: var(--page-width);
   margin-inline: auto;
@@ -215,7 +215,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px
 
 .errors { color: var(--danger); font-size: 13px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .errors:empty { margin: 0; }
-#parts-errors:not(:empty), #layout-errors:not(:empty) {
+#setup-errors:not(:empty), #layout-errors:not(:empty) {
   border-inline-start: 3px solid var(--danger);
   background: color-mix(in srgb, var(--danger) 9%, transparent);
   color: var(--ink);

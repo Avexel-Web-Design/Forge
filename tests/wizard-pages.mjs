@@ -31,18 +31,18 @@ try {
     };
     await page.goto('http://127.0.0.1:7790/');
     await check('setup');
+    assert.equal(await page.locator('#stepbar li').count(), 3);
+    const setupWidth = await page.locator('.step:visible').evaluate(el => el.clientWidth);
+    assert.equal(await page.isVisible('#dropzone'), true);
     await page.selectOption('#f-material', 'srpp');
     await page.click('#btn-next');
-    await check('parts');
-    await page.click('#btn-next');
-    await check('parts');
-    assert.match(await page.innerText('#parts-errors'), /Upload at least one DXF/);
-    await page.click('#btn-back');
+    await check('setup');
+    assert.match(await page.innerText('#setup-errors'), /Upload at least one DXF/);
     await page.click('#stepbar [data-step="preview"]');
-    await check('parts');
-    assert.ok(await page.isVisible('#parts-errors'));
+    await check('setup');
+    assert.ok(await page.isVisible('#setup-errors'));
     await page.setInputFiles('#f-dxf', {name:'bad.txt', mimeType:'text/plain', buffer:Buffer.from('bad')});
-    assert.match(await page.innerText('#parts-errors'), /choose a .dxf/);
+    assert.match(await page.innerText('#setup-errors'), /choose a .dxf/);
     await page.route('**/part-outline', route => route.fulfill({
       status:400, json:{error:'Malformed drawing'}
     }), {times:1});
@@ -50,11 +50,12 @@ try {
     await page.getByText('Could not read DXF: Malformed drawing').waitFor();
     await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
     await page.waitForSelector('#parts-list li');
-    assert.equal(await page.textContent('#parts-errors'), '');
+    assert.equal(await page.textContent('#setup-errors'), '');
     await page.click('#btn-next');
     await check('layout');
+    assert.equal(await page.locator('.step:visible').evaluate(el => el.clientWidth), setupWidth);
     await page.goBack();
-    await check('parts');
+    await check('setup');
     assert.equal(await page.locator('#parts-list li').count(), 1);
     await page.goForward();
     await check('layout');
@@ -73,6 +74,7 @@ try {
     await check('layout');
     await page.click('#btn-next');
     await check('preview');
+    assert.equal(await page.locator('.step:visible').evaluate(el => el.clientWidth), setupWidth);
     await page.waitForSelector('#btn-do:enabled');
     assert.equal(await page.textContent('#preview-errors'), '');
     assert.equal(await page.locator('#wiz-summary, .step p[role="alert"], #f-tool').count(), 0);
@@ -102,7 +104,6 @@ try {
     await page.click('#stepbar [data-step="setup"]');
     await check('setup');
     assert.equal(await page.inputValue('#f-material'), 'srpp');
-    await page.click('#btn-next');
     await page.route('**/part-outline', route => route.fulfill({
       json: {success: true, name: 'oversize', width: 60, height: 3,
         outline: [[0,0],[60,0],[60,3],[0,3]]}

@@ -9,7 +9,7 @@
   var CFG = window.PenguinCAM || { source: 'upload', bed: { width: 24, height: 24 }, defaultTool: 0.157, defaultToolText: '4mm', machines: {} };
   var DEBUG = /(?:^|[?&])debug=1(?:&|$)/.test(location.search);
 
-  var ALL_STEPS = ['setup', 'parts', 'layout', 'preview'];
+  var ALL_STEPS = ['setup', 'layout', 'preview'];
   // Every mode uses the Layout step. In 2D it nests parts on a sheet; in tubing it's
   // used only to orient the face(s) to the tube-jig axis (see the tube handling in the
   // rotate + validate paths below). 2.5D is a single part positioned at the origin.
@@ -360,9 +360,9 @@
       resetPreview();
       generate();                     // auto-generate on entry
     }
-    // Keep Onshape in continuous face-selection mode only while on the Parts step.
+    // Keep Onshape in continuous face-selection mode only while on the Setup step.
     if (state.source === 'onshape' && window.PenguinCAM.startFaceSelection) {
-      if (name === 'parts') {
+      if (name === 'setup') {
         var el = $('#select-status'); if (el) el.textContent = 'Select a face in Onshape…';
         window.PenguinCAM.startFaceSelection();
       } else {
@@ -379,8 +379,8 @@
   }
 
   function canLeave(name) {
-    if (name === 'parts' && state.parts.length === 0) {
-      showStepError('parts', state.source === 'upload'
+    if (name === 'setup' && state.parts.length === 0) {
+      showStepError('setup', state.source === 'upload'
         ? 'Upload at least one DXF before continuing.'
         : 'Select a part face in Onshape before continuing.');
       return false;
@@ -547,11 +547,11 @@
 
   function addPartFromOutline(data, file) {
     if (state.mode === '2.5d' && state.parts.length >= 1) {
-      showStepError('parts', '2.5D mode allows only one part. Remove the current part first, or switch to 2D mode.');
+      showStepError('setup', '2.5D mode allows only one part. Remove the current part first, or switch to 2D mode.');
       return;
     }
     if (state.mode === 'tubing' && state.parts.length >= 2) {
-      showStepError('parts', 'Tubing allows at most two faces (one per side). Remove a face first.');
+      showStepError('setup', 'Tubing allows at most two faces (one per side). Remove a face first.');
       return;
     }
     // Adopt the CAD-discovered stock thickness when the server found one.
@@ -579,7 +579,7 @@
     state.parts.forEach(function (q) { startX = Math.max(startX, footprint(q).maxX + state.tool_diameter); });
     p.cx = startX + s.w / 2;
     p.cy = s.h / 2;
-    showStepError('parts', '');
+    showStepError('setup', '');
     state.parts.push(p);
     renderParts();
     dbg('part-added', { name: p.name, w: p.width, h: p.height });
@@ -593,26 +593,26 @@
   }
 
   function uploadDxf(file) {
-    if (!file || !/\.dxf$/i.test(file.name)) { showStepError('parts', 'Please choose a .dxf file.'); return; }
-    showStepError('parts', '');
+    if (!file || !/\.dxf$/i.test(file.name)) { showStepError('setup', 'Please choose a .dxf file.'); return; }
+    showStepError('setup', '');
     var fd = new FormData();
     fd.append('file', file);
     dbg('part-outline:req', file.name);
     fetch('/part-outline', { method: 'POST', body: fd })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
-        if (!res.ok || !res.j.success) { dbg('part-outline:err', res.j.error); showStepError('parts', 'Could not read DXF: ' + (res.j.error || 'unknown error')); return; }
+        if (!res.ok || !res.j.success) { dbg('part-outline:err', res.j.error); showStepError('setup', 'Could not read DXF: ' + (res.j.error || 'unknown error')); return; }
         dbg('part-outline:ok', { name: res.j.name, w: res.j.width, h: res.j.height });
         addPartFromOutline(res.j, file);
       })
-      .catch(function (e) { dbg('part-outline:fail', String(e)); showStepError('parts', 'Upload failed: ' + e); });
+      .catch(function (e) { dbg('part-outline:fail', String(e)); showStepError('setup', 'Upload failed: ' + e); });
   }
 
   function bindParts() {
     if (state.source === 'onshape') {
       $('#upload-source').hidden = true;
       $('#onshape-source').hidden = false;
-      // Face selection is continuous while on the Parts step (armed by gotoStep); the
+      // Face selection is continuous while on the Setup step (armed by gotoStep); the
       // #select-status label just reflects state — no button.
       function setSel(msg) { var el = $('#select-status'); if (el) el.textContent = msg; }
       window.PenguinCAM.onPart = function (data, fileOrBlob) {
