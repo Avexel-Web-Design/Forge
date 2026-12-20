@@ -38,7 +38,6 @@
     machine: { width: CFG.bed.width || 24, height: CFG.bed.height || 24, name: CFG.machineName || 'Machine' },
     parts: [],            // {id,name,width,height,outline,holes,inner,file,cx,cy,rotation,flipped}
     selectedIds: [],
-    zoom: 1,
     saveAction: 'download',   // 'download' | 'drive' (final-step action)
     lastResponse: null,
   };
@@ -283,9 +282,13 @@
         if (clearX || clearY) continue;
         if (polyMinDist(items[i].poly, items[j].poly) < gap - 1e-6) {
           bad[items[i].id] = true; bad[items[j].id] = true;
-          msgs.push(items[i].name + ' and ' + items[j].name + ' overlap or are too close.');
         }
       }
+    }
+    // Bound the warning height even when many pairs overlap.
+    var conflicts = Object.keys(bad).length;
+    if (conflicts) {
+      msgs.push(conflicts + ' highlighted parts overlap or are too close.');
     }
     return { bad: bad, msgs: msgs, tooBig: tooBig, bbox: bbox };
   }
@@ -322,7 +325,7 @@
       document.title = heading.textContent + ' · Baywatch CAM';
       $('#wizard').dataset.page = name;
     }
-    $('#wiz-body').scrollTop = 0;
+    heading.closest('.step').scrollTop = 0;
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     var order = steps();
@@ -341,14 +344,12 @@
     if (!isPreview) nextBtn.textContent = 'Next · ' + $all('#stepbar li')[idx + 1].textContent;
     $('#final-action').hidden = !isPreview;
     if (name === 'layout') {
-      updateLayoutInfo();
       // Tubing shares one orientation across both faces; select them together so the
       // rotation handle drives the whole tube at once, and keep them packed tidily.
       if (state.mode === 'tubing') {
         restackTubeParts();
         state.selectedIds = state.parts.map(function (p) { return p.id; });
       }
-      updateLayoutHint();
       resetHandleDir();
       refitView();
       drawLayout();
@@ -477,7 +478,7 @@
         state.tool_diameter_text = info.tool_text;
         state.tool_diameter = info.tool || parseLength(info.tool_text) || state.tool_diameter;
       }
-      if (state.step === 'layout') { updateLayoutInfo(); refitView(); drawLayout(); }
+      if (state.step === 'layout') { refitView(); drawLayout(); }
     }
     // Persist to the session (fire-and-forget) so a page/iframe reload keeps this machine.
     fetch('/set-machine', {
@@ -693,13 +694,13 @@
     });
   }
 
-  // Fit the parts' combined bounding box to ~80% of the canvas (times zoom), centered.
-  // Called only on explicit events (entering Layout, zoom) — NOT every frame, so the
+  // Fit the parts' combined bounding box to ~80% of the canvas, centered.
+  // Called only on explicit events (entering Layout, resizing) — NOT every frame, so the
   // view stays put while dragging/rotating and part motion is actually visible.
   function refitView() {
     var canvas = $('#layout-canvas');
     if (!canvas) return;
-    if (state.source === 'upload' && canvas.clientWidth && canvas.clientHeight) {
+    if (canvas.clientWidth && canvas.clientHeight) {
       canvas.width = canvas.clientWidth;
       canvas.height = canvas.clientHeight;
     }
@@ -710,7 +711,7 @@
     canvasState.wcy = bb ? (bb.minY + bb.maxY) / 2 : 0;
     canvasState.ccx = canvas.width / 2;
     canvasState.ccy = canvas.height / 2;
-    canvasState.scale = Math.min(canvas.width / w, canvas.height / h) * 0.8 * state.zoom;
+    canvasState.scale = Math.min(canvas.width / w, canvas.height / h) * 0.8;
   }
   function worldToCanvas(x, y) {
     return [canvasState.ccx + (x - canvasState.wcx) * canvasState.scale,
@@ -757,12 +758,6 @@
 
     var v = validateLayout();
     $('#layout-errors').textContent = v.msgs.join('\n');
-    // Flip is hidden in 2.5D (a mirror isn't recoverable when features live at specific
-    // depths on one face) and in tubing (the opposite wall is handled server-side by
-    // mirroring the pattern, not by a user flip).
-    var flipBtn = $('#btn-flip');
-    if (flipBtn) { flipBtn.hidden = (state.mode === '2.5d' || state.mode === 'tubing'); flipBtn.disabled = state.selectedIds.length === 0; }
-
     // Theme-aware colors (read the CSS variables so the canvas matches light/dark).
     var col = {
       ink: cssVar('--ink') || '#e6edf3',
@@ -876,11 +871,18 @@
 
   function bindLayout() {
     var canvas = $('#layout-canvas');
-    if (state.source === 'upload') {
-      new ResizeObserver(function () {
-        if (state.step === 'layout') { refitView(); drawLayout(); }
-      }).observe(canvas);
-    }
+    new ResizeObserver(function () {
+      if (state.step !== 'layout') return;
+      // A collision message can resize the canvas during a drag. Keep the
+      // world origin and scale stable until the pointer is released.
+      if (canvasState.action) {
+        canvas.width = canvas.clientWidth;
+        canvas.height = canvas.clientHeight;
+      } else {
+        refitView();
+      }
+      drawLayout();
+    }).observe(canvas);
     function evtCanvas(e) {
       var rect = canvas.getBoundingClientRect();
       var t = e.touches ? e.touches[0] : e;
@@ -979,36 +981,6 @@
     canvas.addEventListener('touchstart', down, { passive: false });
     canvas.addEventListener('touchmove', move, { passive: false });
     canvas.addEventListener('touchend', up);
-
-    $('#btn-flip').addEventListener('click', function () {
-      if (state.mode === '2.5d' || state.mode === 'tubing') return;  // flip not allowed in 2.5D/tubing
-      selectedParts().forEach(function (p) { p.flipped = !p.flipped; });
-      drawLayout();
-    });
-    $('#btn-zoom-in').addEventListener('click', function () { state.zoom = Math.min(5, state.zoom * 1.25); refitView(); drawLayout(); });
-    $('#btn-zoom-out').addEventListener('click', function () { state.zoom = Math.max(0.2, state.zoom / 1.25); refitView(); drawLayout(); });
-  }
-
-  function updateLayoutInfo() {
-    var el = $('#info-machine-name'); if (el) el.textContent = state.machine.name;
-    el = $('#info-machine-size'); if (el) el.textContent = state.machine.width + '" x ' + state.machine.height + '"';
-    el = $('#info-tool'); if (el) el.textContent = state.tool_diameter_text;
-  }
-
-  // The Layout hint reads differently for tubing: there's no sheet to nest on — the
-  // step exists only to square the face(s) to the tube-jig axis (the machine's Y axis).
-  function updateLayoutHint() {
-    var el = $('#layout-hint');
-    if (!el) return;
-    if (state.mode === 'tubing') {
-      el.textContent = 'Drag the round handle to rotate the tube in 90 deg steps. ' +
-        'Orient each face so the tube runs vertically (the Y axis) — that is the axis of the ' +
-        'tube jig on the machine. Both faces rotate together.';
-    } else {
-      el.textContent = 'Click to select (Shift-click for multiple), ' +
-        'drag to move, drag the round handle to rotate (snaps to 45°). The dotted box is the stock; ' +
-        'its lower-left is the G54 origin.';
-    }
   }
 
   /* ------------------------------------------------------------- preview */

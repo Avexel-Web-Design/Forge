@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
   args: ['--enable-unsafe-swiftshader']});
 try {
-  for (const width of [1366, 390]) {
-    const page = await browser.newPage({viewport: {width, height: 840}});
+  for (const [width, height] of [[1366, 840], [390, 840], [844, 390]]) {
+    const page = await browser.newPage({viewport: {width, height}});
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -18,6 +18,7 @@ try {
       errors.push('Unexpected new window');
       await popup.close();
     });
+    let initialNav;
     const check = async step => {
       assert.equal(new URL(page.url()).pathname, step === 'setup' ? '/' : '/' + step);
       assert.deepEqual(await page.locator('.step:visible').evaluateAll(nodes => nodes.map(n => n.dataset.step)), [step]);
@@ -26,8 +27,18 @@ try {
       const section = await page.locator('.step:visible').boundingBox();
       const nav = await page.locator('#wiz-body > #wiz-nav').boundingBox();
       assert.ok(Math.abs(nav.x - section.x) < 1 && Math.abs(nav.width - section.width) < 1);
-      const gap = nav.y - section.y - section.height;
-      assert.ok(gap >= 0 && gap <= 24, 'Actions should immediately follow the visible step');
+      initialNav ??= nav;
+      assert.deepEqual(nav, initialNav);
+      if (step === 'layout') {
+        const canvas = await page.locator('#layout-canvas').boundingBox();
+        assert.ok(canvas.height > 50 && canvas.y + canvas.height <= nav.y);
+        assert.ok(Math.abs(canvas.width - section.width) < 1);
+        assert.equal(await page.locator('#layout-hint, #layout-info, #layout-toolbar').count(), 0);
+        assert.ok(await page.evaluate(() => ['html', '#wiz-body', '.step[data-step="layout"]'].every(selector => {
+          const el = document.querySelector(selector);
+          return el.scrollHeight <= el.clientHeight;
+        })));
+      }
     };
     await page.goto('http://127.0.0.1:7790/');
     await check('setup');
@@ -133,6 +144,11 @@ try {
     }), {times:1});
     await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
     await page.getByText('oversize', {exact:true}).waitFor();
+    if (width > 600) {
+      const cards = await page.locator('#parts-list li').evaluateAll(items => items.map(el => el.getBoundingClientRect()));
+      assert.equal(cards[0].y, cards[1].y);
+      assert.ok(cards[1].x > cards[0].x);
+    }
     await page.click('#btn-next');
     await page.click('#btn-next');
     await check('layout');

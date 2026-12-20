@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='units1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='layout3') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -106,18 +106,6 @@
             <!-- ===== LAYOUT ===== -->
             <section class="step" data-step="layout" hidden>
                 <h2>Layout</h2>
-                <p class="hint" id="layout-hint">↔ Widen the panel for easier layout. Click to select (Shift-click for multiple), drag to move, drag the round handle to rotate (snaps to 45°). The dotted box is the stock; its lower-left is the G54 origin.</p>
-                <div id="layout-info">
-                    <span><strong id="info-machine-name"></strong></span>
-                    <span>Bed: <span id="info-machine-size"></span></span>
-                    <span>Tool: <span id="info-tool"></span> kerf</span>
-                </div>
-                <div id="layout-toolbar">
-                    <button type="button" class="btn small" id="btn-flip" disabled>Flip over</button>
-                    <span class="spacer"></span>
-                    <button type="button" class="btn small" id="btn-zoom-out" title="Zoom out"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button>
-                    <button type="button" class="btn small" id="btn-zoom-in" title="Zoom in"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></button>
-                </div>
                 <canvas id="layout-canvas" width="600" height="400"></canvas>
                 <div id="layout-errors" class="errors" role="alert"></div>
             </section>
@@ -267,6 +255,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='units1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='layout3') }}"></script>
 </body>
 </html>
