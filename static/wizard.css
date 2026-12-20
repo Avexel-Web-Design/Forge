@@ -572,4 +572,14 @@ input { accent-color: var(--accent); }
   #cut-count { font-size: 11px; }
 }
 
-#feature-drawing .bore-markers { pointer-events: none; stroke: #ff6b00; stroke-width: 1.5; fill: #ff6b0066; }
+#feature-drawing .bore-markers { pointer-events: none; stroke: #fff; stroke-width: 1.5; fill: #ffffff24; }
+#feature-drawing .bore-markers .selected { stroke: #ff6b00; fill: #ff6b0066; }
+.region-panel { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+#select-cuts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 10px; }
+#select-cuts span { margin-right: 4px; font-size: 13px; color: var(--muted); }
+#select-cuts button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#feature-list .group-heading { display: flex; align-items: center; justify-content: space-between; }
+@media (max-width: 480px) {
+  #select-cuts { gap: 4px; }
+  #select-cuts button { padding-inline: 7px; }
+}

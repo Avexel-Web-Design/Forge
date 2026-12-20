@@ -7,7 +7,7 @@ import pytest
 from frc_cam_gui_app import app, limiter
 
 
-def sheet(diameter=.18):
+def sheet(diameter=.125):
     doc = ezdxf.new(units=1)
     model = doc.modelspace()
     model.add_lwpolyline([(0, 0), (5, 0), (5, 3), (0, 3)], close=True)
@@ -18,7 +18,7 @@ def sheet(diameter=.18):
     return io.BytesIO(stream.getvalue().encode())
 
 
-def submit(material='plywood', diameter=.18):
+def submit(material='plywood', diameter=.125):
     limiter.reset()
     client = app.test_client()
     with client.session_transaction() as session:
@@ -46,7 +46,6 @@ def test_sheet(material):
 
 
 def test_reject():
-    assert submit(diameter=.09).status_code == 400
     assert submit(material='unlisted').status_code == 400
 
 
@@ -124,3 +123,23 @@ def test_hosted_budget(monkeypatch):
                                           send, {'json': {'partIds': face}})
         assert response.content == b'DXF'
     assert send.call_count == onshape_budget.usage() == 2
+
+@pytest.mark.parametrize('diameter,op,tool', [
+    (.09, 'hole', 'drill'), (.125, 'hole', 'detail'), (.1251, 'hole', 'drill'),
+    (.18, 'hole', 'drill'), (.201, 'hole', 'drill'), (.25, 'hole', 'main'),
+    (.25001, 'pocket', 'detail'), (.5, 'pocket', 'main')])
+def test_circle_defaults(diameter, op, tool):
+    limiter.reset()
+    client = app.test_client()
+    with client.session_transaction() as session:
+        session['app_verified'] = True
+    data = client.post('/part-outline', data={'file': (sheet(diameter), 'plate.dxf')}).json
+    item = next(f for f in data['features'] if f['id'] == 'h1')
+    assert (item['suggested'], item['suggestedTool']) == (op, tool)
+    code = submit(diameter=diameter).json['gcode']
+    if op == 'hole':
+        number = {'detail': 1, 'main': 2, 'drill': 3}[tool]
+        phase = code.split(f'M6 T{number}', 1)[1].split('M6 T', 1)[0]
+        assert 'G0 X2.0000 Y1.0000' in phase
+    else:
+        assert 'G0 X2.0000 Y1.0000' not in code

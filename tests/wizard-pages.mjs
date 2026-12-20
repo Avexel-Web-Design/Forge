@@ -104,6 +104,23 @@ try {
     await page.click('#btn-next');
     assert.match(await page.innerText('#toolpaths-errors'), /Select at least/);
     await page.click('#auto-cuts');
+    const bores = page.locator('.bore-markers circle');
+    assert.equal(await bores.count(), 2);
+    assert.equal(await bores.first().evaluate(el => getComputedStyle(el).stroke), 'rgb(255, 255, 255)');
+    const selectGroup = name => page.getByRole('button', {name: 'Select all ' + name}).click();
+    await selectGroup('holes');
+    assert.equal(await page.locator('.bore-markers .selected').count(), 2);
+    await page.locator('.tool-choice [value=detail]').click();
+    await page.getByRole('button', {name:'Depth', exact:true}).click();
+    await page.fill('.depth input:visible', '0.08');
+    await page.getByText('Done', {exact:true}).click();
+    assert.deepEqual(await page.locator('.depth input:visible').evaluateAll(xs => xs.map(el => el.value)), ['0.08','0.08']);
+    assert.deepEqual(await bores.evaluateAll(xs => xs.map(el => el.getAttribute('r'))), ['0.0625','0.0625']);
+    await selectGroup('contours');
+    assert.equal(await page.locator('#feature-drawing > path.selected').count(), 1);
+    await selectGroup('pockets');
+    assert.equal(await page.locator('#feature-drawing > circle.selected').count(), 1);
+    await page.getByText('Done', {exact:true}).click();
     const mapBeforeScroll = await page.locator('#feature-drawing').boundingBox();
     const scroll = await page.locator('#feature-list').evaluate(el => {
       el.scrollTop = el.scrollHeight;

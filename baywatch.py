@@ -38,8 +38,10 @@ def suggested_cut(pp, key, shape):
     if key == 'outer':
         return 'contour', 'main'
     if key.startswith('h'):
-        if abs(shape['diameter'] - CUTTERS['drill']['diameter']) <= pp.tolerance:
-            return 'hole', 'drill'
+        # Ignore only floating-point noise from converting metric DXFs.
+        diameter = round(shape['diameter'], 10)
+        if diameter <= .25:
+            return 'hole', {.125: 'detail', .25: 'main'}.get(diameter, 'drill')
         small = shape['diameter'] < CUTTERS['main']['diameter'] * pp.config.min_millable_hole_multiplier
     else:
         inset = Polygon(shape).buffer(-CUTTERS['main']['diameter'] / 2)
@@ -103,14 +105,14 @@ def phases(pp, plan=None):
             raise ValueError('Enter a positive depth below stock thickness or choose Through.')
         suggested, default_tool = suggested_cut(pp, key, shape)
         if op == 'drill':  # Legacy clients requested only matching drill diameters.
-            if suggested != 'hole':
+            if not key.startswith('h') or abs(shape['diameter'] - CUTTERS['drill']['diameter']) > pp.tolerance:
                 raise ValueError('Drill diameter does not match.')
             op = 'hole'
         if op == 'auto' and suggested in ('hole', 'contour'):
             op = suggested
         hole = key.startswith('h')
         if op == 'hole':
-            tool = choice.get('tool', 'drill')
+            tool = choice.get('tool', default_tool if suggested == 'hole' else 'drill')
         else:
             tool = choice.get('tool', 'detail' if default_tool == 'drill' else default_tool)
         if tool not in ('main', 'detail', 'drill') or (tool == 'drill' and op != 'hole'):
