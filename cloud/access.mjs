@@ -46,8 +46,14 @@ export async function gate(request, env, forward) {
       return html('<p><a href="/login" target="_blank" rel="noopener">Sign in to Dashboard</a>, then return here and <a href="/cam-login">continue to CAM</a>.</p>', "frame-ancestors 'none'");
     }
     const ticket = await seal(key, sid, "handoff", "60s");
-    return html('<form method="post" action="' + cam + '/session/dashboard"><input type="hidden" name="ticket" value="' + ticket + '"><button>Open Baywatch CAM</button></form>',
-      "frame-ancestors 'none'; form-action " + cam);
+    const nonce = crypto.randomUUID();
+    return html(`<!doctype html><title>Signing in to Baywatch CAM</title>
+      <form method="post" action="${cam}/session/dashboard">
+        <input type="hidden" name="ticket" value="${ticket}">
+        <noscript><button>Continue to CAM</button></noscript>
+      </form>
+      <script nonce="${nonce}">document.forms[0].submit()</script>`,
+      `frame-ancestors 'none'; form-action ${cam}; script-src 'nonce-${nonce}'`);
   }
   if (url.origin !== cam) return deny();
   if (url.pathname === "/session/dashboard") {

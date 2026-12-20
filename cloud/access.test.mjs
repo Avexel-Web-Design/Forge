@@ -24,11 +24,17 @@ test("guest requests cannot use DXF, downloads, or panel data", async () => {
 });
 test("approved dashboard session, handoff origin and revocation", async () => {
   const first = await gate(new Request(dash+"/cam-login", {headers:{cookie:"learnfrc_google_session=fixture"}}),env,block);
-  const ticket = (await first.text()).match(/value="([^"]+)"/)[1];
+  const page = await first.text();
+  assert.doesNotMatch(page, /Open Baywatch CAM/);
+  assert.match(page, /<form method="post" action="https:\/\/cam\.frc7790\.com\/session\/dashboard">/);
+  const nonce = page.match(/<script nonce="([^"]+)">document\.forms\[0\]\.submit\(\)<\/script>/)[1];
+  assert.ok(first.headers.get("Content-Security-Policy").includes("script-src 'nonce-" + nonce + "'"));
+  const ticket = page.match(/value="([^"]+)"/)[1];
   const post = origin => new Request(cam+"/session/dashboard", {method:"POST",headers:{origin},body:new URLSearchParams({ticket})});
   assert.equal((await gate(post(cam),env,block)).status,403);
   const login = await gate(post(dash),env,block);
   assert.equal(login.status,303);
+  assert.equal(login.headers.get("location"), cam + "/app");
   const cookie = login.headers.get("Set-Cookie").split(";")[0];
   const request = new Request(cam+"/app",{headers:{cookie:cookie+"; session=abc; unrelated=drop","X-Cam-Account":"attacker"}});
   await gate(request,env,req=>{
