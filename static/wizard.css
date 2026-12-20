@@ -647,3 +647,19 @@ input { accent-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   #tool-order button:not(.dragging) { transition: none; }
 }
+
+.view-layers {
+  position: absolute; top: 10px; right: 10px; display: flex; gap: 4px;
+  padding: 4px; background: #080808ed; border: 1px solid var(--line); border-radius: 10px;
+}
+.view-layers button {
+  display: flex; align-items: center; gap: 7px; background: transparent;
+  color: var(--muted); border: 0; border-radius: 6px; padding: 6px 9px;
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.view-layers button::before {
+  content: ""; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 2px;
+}
+.view-layers button[aria-pressed=true] { background: #262626; color: white; }
+.view-layers button[aria-pressed=true]::before { background: currentColor; }
+#show-path[aria-pressed=true]::before { color: var(--accent); }

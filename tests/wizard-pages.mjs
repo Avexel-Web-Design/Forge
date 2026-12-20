@@ -314,6 +314,31 @@ try {
     await page.waitForSelector('#btn-do:enabled');
     assert.equal(await page.textContent('#preview-errors'), '');
     assert.equal(await page.locator('#wiz-summary, .step p[role="alert"], #f-tool').count(), 0);
+    await page.evaluate(() => {
+      const original = GcodeViewer.prototype._layers;
+      GcodeViewer.prototype._layers = function () {
+        original.call(this);
+        window.previewTest = this;
+      };
+    });
+    await page.click('#show-path');
+    await page.click('#show-material');
+    assert.ok(await page.evaluate(() => !previewTest.stock.mesh.visible &&
+      !previewTest.completedLine.visible && !previewTest.upcomingLine.visible));
+    await page.click('#show-material');
+    const stockDepth = () => page.evaluate(() => {
+      const mesh = previewTest.stock.mesh;
+      const heights = mesh.geometry.attributes.position;
+      let sum = 0;
+      for (let i = 0; i < heights.count; i++) sum += heights.getY(i);
+      return sum;
+    });
+    const initialStock = await stockDepth();
+    await page.click('#end-button');
+    assert.ok(await stockDepth() < initialStock);
+    await page.click('#restart-button');
+    assert.equal(await stockDepth(), initialStock);
+    await page.click('#show-path');
     const slider = page.locator('#toolpath-scrubber');
     await page.click('#next-move');
     assert.equal(await slider.inputValue(), '1');

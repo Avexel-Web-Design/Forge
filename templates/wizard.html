@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='drop1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='stock2') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -189,6 +189,10 @@
                     <div id="viewer-container">
                         <div class="empty-state" id="viewer-empty">G-code preview will appear here</div>
                         <canvas id="gcode-canvas"></canvas>
+                        <div class="view-layers" role="group" aria-label="Preview layers">
+                            <button type="button" id="show-material" aria-pressed="true">Material</button>
+                            <button type="button" id="show-path" aria-pressed="true">Toolpath</button>
+                        </div>
                     </div>
                     <div id="scrubber-container" style="display:none">
                         <div class="scrubber-header">
@@ -321,10 +325,10 @@
     {% endif %}
     <script src="{{ url_for('static', filename='vendor/three/three.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/three/OrbitControls.js') }}"></script>
-    <script src="{{ url_for('static', filename='gcode_viewer.js', v='orbit2') }}"></script>
+    <script src="{{ url_for('static', filename='gcode_viewer.js', v='stock2') }}"></script>
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='drop1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='stock2') }}"></script>
 </body>
 </html>

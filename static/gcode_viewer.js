@@ -68,6 +68,8 @@
     this.optimalLook = { x: 0, y: 0, z: 0 };
 
     var self = this;
+    this.needsFrame = true;
+    this.controls.addEventListener("change", () => { this.needsFrame = true; });
     (function animate(now) {
       requestAnimationFrame(animate);
       if (self.isPlaying) {
@@ -80,6 +82,12 @@
         }
       }
       if (self.controls) self.controls.update();
+      if (!self.needsFrame || !container.clientHeight) return;
+      self.needsFrame = false;
+      if (self.axes) {
+        const distance = self.camera.position.length();
+        self.axes.scale.setScalar(distance * 38 / Math.max(1, container.clientHeight));
+      }
       self.renderer.render(self.scene, self.camera);
     })();
 
@@ -87,6 +95,7 @@
   };
 
   GcodeViewer.prototype._resize = function () {
+    this.needsFrame = true;
     var w = this.container.clientWidth || 600;
     var h = this.container.clientHeight || 400;
     this.camera.aspect = w / h;
@@ -96,7 +105,7 @@
 
   // Keep the white completed path legible in both interface themes.
   GcodeViewer.prototype._themeColors = function () {
-    return { bg: 0x000000, grid1: 0x242424, grid2: 0x171717 };
+    return { bg: 0x000000 };
   };
 
   GcodeViewer.prototype.setTheme = function () {
@@ -105,6 +114,13 @@
 
   GcodeViewer.prototype._bindControls = function () {
     var self = this, e = this.els;
+    for (const id of ['show-material', 'show-path']) {
+      const button = document.getElementById(id);
+      button.onclick = () => {
+        button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+        self._layers();
+      };
+    }
     function seek(index) {
       self.pause();
       self._update(index);
@@ -180,6 +196,103 @@
     return { moves: moves, bounds: b };
   };
 
+  // Sample the swept cutter in stock coordinates. The outer ring folds down
+  // to the spoilboard to close the four edges of the sheet.
+  function cutStock(width, depth, height, opts, moves) {
+    const resolution = Math.min(28, 640 / Math.max(width, depth));
+    const nx = Math.max(2, Math.ceil(width * resolution));
+    const ny = Math.max(2, Math.ceil(depth * resolution));
+    const dx = width / nx, dy = depth / ny, stride = nx + 3;
+    const ox = opts.origin?.x || 0, oy = opts.origin?.y || 0;
+    const geo = new THREE.PlaneGeometry(width, depth, nx + 2, ny + 2);
+    const pos = geo.attributes.position;
+    for (let j = -1; j <= ny + 1; j++) {
+      for (let i = -1; i <= nx + 1; i++) {
+        const inside = i >= 0 && j >= 0 && i <= nx && j <= ny;
+        pos.setXYZ((j + 1) * stride + i + 1, Math.max(0, Math.min(width, i * dx)) - ox,
+          inside ? height : 0, oy - Math.max(0, Math.min(depth, j * dy)));
+      }
+    }
+    const material = new THREE.ShaderMaterial({
+      extensions: { derivatives: true },
+      side: THREE.DoubleSide,
+      uniforms: { thickness: { value: height } },
+      vertexShader: `
+        varying vec3 p;
+        void main() {
+          p = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.);
+        }`,
+      fragmentShader: `
+        varying vec3 p;
+        uniform float thickness;
+        void main() {
+          if (p.y <= 0.000001) discard;
+          vec3 normal = normalize(cross(dFdx(p), dFdy(p)));
+          float light = .55 + .45 * abs(dot(normal, normalize(vec3(.45,1.,.6))));
+          vec3 color = mix(vec3(.24,.26,.29), vec3(.63,.65,.68), p.y / thickness);
+          gl_FragColor = vec4(color * light, 1.);
+        }`
+    });
+    const mesh = new THREE.Mesh(geo, material);
+    let cursor = 0;
+    function advance(index) {
+      let dirty = false;
+      if (index < cursor) {
+        for (let j = 0; j <= ny; j++)
+          for (let i = 0; i <= nx; i++) pos.setY((j + 1) * stride + i + 1, height);
+        cursor = 0;
+        dirty = true;
+      }
+      for (; cursor < index; cursor++) {
+        const {type, from: a, to: b, tool} = moves[cursor];
+        if (type === 'G0' || Math.min(a.z, b.z) >= height) continue;
+        const r = (opts.tools[tool] || opts.toolDiameter || .157) / 2;
+        const vx = b.x - a.x, vy = b.y - a.y, vz = b.z - a.z;
+        const length2 = vx * vx + vy * vy;
+        const bottom = Math.max(0, Math.ceil((Math.min(a.y, b.y) + oy - r) / dy));
+        const top = Math.min(ny, Math.floor((Math.max(a.y, b.y) + oy + r) / dy));
+        for (let j = bottom; j <= top; j++) {
+          const y = j * dy - oy - a.y;
+          // Limit diagonal sweeps to the small section crossing this row.
+          const t = vy ? y / vy : 0, span = vy ? r / Math.abs(vy) : 1;
+          const x0 = a.x + ox + vx * Math.max(0, t - span);
+          const x1 = a.x + ox + vx * Math.min(1, t + span);
+          const left = Math.max(0, Math.ceil((Math.min(x0, x1) - r) / dx));
+          const right = Math.min(nx, Math.floor((Math.max(x0, x1) + r) / dx));
+          for (let i = left; i <= right; i++) {
+            const x = i * dx - ox - a.x;
+            const projection = length2 ? (x * vx + y * vy) / length2 : 0;
+            const nearest = Math.min(1, Math.max(0, projection));
+            const d2 = (x - nearest * vx) ** 2 + (y - nearest * vy) ** 2;
+            if (d2 > r * r) continue;
+            let z = Math.min(a.z, b.z);
+            if (length2 && vz) {
+              const reach = Math.sqrt(Math.max(0, (r*r - d2) / length2 + (projection - nearest)**2));
+              z = a.z + vz * Math.min(1, Math.max(0, projection - Math.sign(vz) * reach));
+            }
+            const k = (j + 1) * stride + i + 1;
+            if (z < pos.getY(k)) {
+              pos.setY(k, Math.max(0, z));
+              dirty = true;
+            }
+          }
+        }
+      }
+      if (dirty) pos.needsUpdate = true;
+    }
+    return {mesh, advance};
+  }
+
+
+  GcodeViewer.prototype._layers = function () {
+    this.needsFrame = true;
+    this.stock.mesh.visible = document.getElementById('show-material').getAttribute('aria-pressed') === 'true';
+    this.completedLine.visible = this.upcomingLine.visible =
+      document.getElementById('show-path').getAttribute('aria-pressed') === 'true';
+    if (this.stock.mesh.visible) this.stock.advance(this.index);
+  };
+
   /* -------------------------------------------------------------- load */
   GcodeViewer.prototype.load = function (gcode, opts) {
     opts = opts || {};
@@ -216,24 +329,11 @@
     var centerX = stockW / 2 - (opts.origin?.x || 0);
     var centerZ = (opts.origin?.y || 0) - stockD / 2;
     var maxDim = Math.max(stockW, stockD, maxZ);
-    var gridSize = Math.max(maxDim * 1.3, 15);
-    var grid = new THREE.GridHelper(gridSize, Math.ceil(gridSize), tc.grid1, tc.grid2);
-    grid.position.set(centerX, 0, centerZ);
-    this.scene.add(grid);
-    this._addAxes(Math.max(maxDim, 5) * 0.6);
-    var ms = Math.max(0.15, maxDim * 0.02);
-    this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(ms, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff })));
-
+    this._addAxes();
     this.stockHeight = stockH;
-    var stockGeo = new THREE.BoxGeometry(stockW, stockH, stockD);
-    var stockMat = new THREE.MeshStandardMaterial({
-      color: 0xe8f0ff, transparent: true, opacity: 0.15,
-      metalness: 0.3, roughness: 0.7, side: THREE.DoubleSide, depthWrite: false
-    });
-    var stockMesh = new THREE.Mesh(stockGeo, stockMat);
-    stockMesh.position.set(centerX, stockH / 2, centerZ);
-    stockMesh.renderOrder = -1;
-    this.scene.add(stockMesh);
+    opts.tools = window.PenguinCAM.tools || {};
+    this.stock = cutStock(stockW, stockD, stockH, opts, this.moves);
+    this.scene.add(this.stock.mesh);
 
     var toolDia = opts.toolDiameter || 0.157;
     var toolLen = Math.max(maxZ * 1.5, 1.0);
@@ -255,7 +355,7 @@
     });
     function path(color) {
       var geometry = new THREE.BufferGeometry().setAttribute('position', positions);
-      return new THREE.Line(geometry, new THREE.LineBasicMaterial({color: color}));
+      return new THREE.Line(geometry, new THREE.LineBasicMaterial({color, transparent: true, depthTest: false, depthWrite: false}));
     }
     this.upcomingLine = path(0xff6b00);
     this.completedLine = path(0xffffff);
@@ -265,6 +365,7 @@
     if (this.els.emptyState) this.els.emptyState.style.display = 'none';
 
     this._update(0);
+    this._layers();
 
     // Frame the whole sheet even when the moves occupy only one corner.
     this._resize();
@@ -283,6 +384,8 @@
     if (!this.moves.length) return;
     var e = this.els;
     this.index = idx;
+    this.needsFrame = true;
+    if (this.stock.mesh.visible) this.stock.advance(idx);
     var move = this.moves[Math.max(0, idx - 1)];
     e.scrubber.value = idx;
     e.scrubber.style.setProperty('--progress', idx / this.moves.length * 100 + '%');
@@ -338,8 +441,12 @@
     var canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
     var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#101114';
+    ctx.beginPath();
+    ctx.arc(32, 32, 30, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = hex;
-    ctx.font = 'bold 48px sans-serif';
+    ctx.font = 'bold 38px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 32, 34);
@@ -348,27 +455,33 @@
     return new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
   };
 
-  // Draw labeled machine axes at the origin. The gcode->THREE remap is (x, z, -y), so
-  // machine +X -> THREE (1,0,0), +Y -> THREE (0,0,-1), +Z -> THREE (0,1,0). Colors match
-  // the 2D layout view: X red, Y white, Z blue. Y therefore points toward the part (into
-  // the scene), not toward the camera as the old generic AxesHelper's blue Z did.
-  GcodeViewer.prototype._addAxes = function (len) {
-    var self = this;
-    var lblScale = Math.max(len * 0.18, 0.5);
-    [
-      { dir: [1, 0, 0], color: 0xff0000, hex: '#ff0000', label: 'X' },
-      { dir: [0, 0, -1], color: 0xffffff, hex: '#ffffff', label: 'Y' },
-      { dir: [0, 1, 0], color: 0x2f81f7, hex: '#2f81f7', label: 'Z' },
-    ].forEach(function (ax) {
-      var end = new THREE.Vector3(ax.dir[0] * len, ax.dir[1] * len, ax.dir[2] * len);
-      self.scene.add(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), end]),
-        new THREE.LineBasicMaterial({ color: ax.color })));
-      var spr = self._axisSprite(ax.label, ax.hex);
-      spr.scale.set(lblScale, lblScale, lblScale);
-      spr.position.copy(end.clone().multiplyScalar(1.12));
-      self.scene.add(spr);
+  // Keep G54 anchored in world space and readable at different zoom levels.
+  GcodeViewer.prototype._addAxes = function () {
+    const axes = this.axes = new THREE.Group();
+    this.scene.add(axes);
+    const overlay = color => new THREE.MeshBasicMaterial({
+      color, transparent: true, depthTest: false, depthWrite: false
     });
+    const center = new THREE.Mesh(new THREE.SphereGeometry(.105, 20, 12), overlay(0xff7800));
+    center.renderOrder = 5;
+    axes.add(center);
+    for (const [label, direction, color] of [
+      ['X', [1,0,0], '#ff8076'], ['Y', [0,0,-1], '#ffffff'], ['Z', [0,1,0], '#70b7ff']
+    ]) {
+      const dir = new THREE.Vector3(...direction);
+      const arrow = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, .86, 8), overlay(color));
+      arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir);
+      arrow.position.copy(dir).multiplyScalar(.43);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(.075, .19, 12), overlay(color));
+      tip.quaternion.copy(arrow.quaternion);
+      tip.position.copy(dir).multiplyScalar(.91);
+      const tag = this._axisSprite(label, color);
+      tag.position.copy(dir).multiplyScalar(1.29);
+      tag.scale.setScalar(.46);
+      arrow.renderOrder = tip.renderOrder = 4;
+      tag.renderOrder = 6;
+      axes.add(arrow, tip, tag);
+    }
   };
 
   window.GcodeViewer = GcodeViewer;
