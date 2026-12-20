@@ -19,14 +19,6 @@ try {
   await page.click('#add-project');
   const choices = page.getByRole('group',{name:'New project folder'});
   assert.equal(await choices.getByText('Robot').getAttribute('aria-pressed'),'true');
-  await page.evaluate(() => {
-    window.contextEvents = [];
-    document.addEventListener('contextmenu', e => window.contextEvents.push(e.defaultPrevented));
-  });
-  await choices.getByText('Robot').click({button:'right'});
-  await page.getByRole('menuitem',{name:'Delete'}).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.contextEvents),[true]);
-  await page.keyboard.press('Escape');
   await choices.getByText('Unfiled').click();
   await choices.getByText('Robot').click();
   await page.fill('#entry-name','Intake');
@@ -50,8 +42,8 @@ try {
   assert.equal(await other.inputValue('#project-name'),'Alternate (copy)');
   await other.click('#all-projects');
   await other.getByText('Intake plates').waitFor();
-  assert.equal(await other.locator('article').filter({hasText:'Intake plates'}).getByText('Delete').count(),0);
-  await other.getByText('Delete').click();
+  assert.equal(await other.locator('article').filter({hasText:'Intake plates'}).getByText('Delete',{exact:true}).count(),0);
+  await other.getByText('Delete',{exact:true}).click();
   await other.getByText('Confirm delete').click();
   await other.getByText('Alternate (copy)').waitFor({state:'detached'});
   await other.close();
@@ -61,12 +53,13 @@ try {
   await page.getByText('Intake plates').click();
   await page.waitForSelector('#parts-list li');
   await page.click('#all-projects');
-  await page.evaluate(() => document.addEventListener('contextmenu', e => {
-    window.menuCancelled = e.defaultPrevented;
-  }));
-  await page.locator('#folders').getByText('Robot').click({button:'right'});
-  assert.equal(await page.evaluate(() => window.menuCancelled),true);
-  await page.getByRole('menuitem',{name:'Delete'}).click();
+  assert.equal(await page.isVisible('#delete-folder'),false);
+  await page.locator('#folders').getByText('Robot').click();
+  await page.click('#delete-folder');
+  await page.click('#cancel-folder-delete');
+  assert.equal(await page.isVisible('#folder-confirm'),false);
+  await page.click('#delete-folder');
+  await page.click('#confirm-folder-delete');
   await page.locator('#folders').getByText('Robot').waitFor({state:'detached'});
   await page.locator('#folders').getByText('Unfiled').click();
   await page.getByText('History').click();
@@ -77,7 +70,7 @@ try {
   assert.equal(await page.inputValue('#project-folder'),'');
   await page.waitForSelector('#parts-list li');
   await page.click('#all-projects');
-  await page.getByText('Delete').click();
+  await page.getByText('Delete',{exact:true}).click();
   await page.getByText('Confirm delete').click();
   await page.getByText('No projects here yet.').waitFor();
   console.log('Folder, autosave, DXF reopen, search, restore and delete passed');

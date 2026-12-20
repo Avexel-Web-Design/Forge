@@ -677,7 +677,7 @@ input { accent-color: var(--accent); }
 }
 #library > .project-line { margin-bottom: 22px; }
 #library input { flex: 1 1 220px; }
-#folders { margin: 20px 0; }
+.folder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0; }
 #folders [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 #library article { border-top: 1px solid var(--line); padding: 18px 0; }
 #library article a { font-size: 16px; font-weight: 600; flex: 1 1 190px; }
@@ -706,9 +706,14 @@ input { accent-color: var(--accent); }
   flex-basis: 100%; order: 1; color: var(--muted); font-size: 13px;
 }
 #entry-folder [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-#folder-menu {
-  position: fixed; z-index: 10; background: var(--panel); padding: 4px;
-  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px #0008;
+#delete-folder {
+  flex: none; width: 38px; height: 38px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); cursor: pointer;
 }
-#folder-menu .btn { width: 140px; text-align: left; color: var(--danger); background: transparent; border: 0; }
-#folder-menu .btn:is(:hover,:focus-visible) { background: var(--panel-2); }
+#delete-folder svg { display: block; margin: auto; }
+#delete-folder:is(:hover,:focus-visible), #confirm-folder-delete { color: var(--danger); background: var(--panel-2); }
+#folder-confirm:not([hidden]) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 12px; background: var(--panel); border-radius: 10px; margin-bottom: 16px;
+}
+#folder-confirm span { margin-right: auto; overflow-wrap: anywhere; }

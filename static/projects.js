@@ -64,7 +64,7 @@ window.teamProjects = async function ({snapshot, restore}) {
     const search = $('project-search');
     const entry = $('new-entry');
     const picker = $('entry-folder');
-    const menu = $('folder-menu');
+    const confirm = $('folder-confirm');
     let destination = '';
     function chooseFolder(value) {
       destination = value;
@@ -75,52 +75,30 @@ window.teamProjects = async function ({snapshot, restore}) {
           for (const item of picker.children) item.setAttribute('aria-pressed',item === choice);
         });
         choice.setAttribute('aria-pressed',f === value);
-        if (f) markFolder(choice,f);
       }
     }
-    function closeMenu() { menu.hidden = true; }
-    function markFolder(el,name) {
-      el.dataset.folder = name;
-      el.setAttribute('aria-haspopup','menu');
-    }
-    // Some browsers dispatch contextmenu on press, others on release.
-    // Cancel the native event even if the new menu is under the pointer.
-    document.addEventListener('pointerdown',event => {
-      const target = event.target.closest('[data-folder]');
-      if (event.button === 2 && target) {
-        event.preventDefault();
-        folderMenu(event,target);
-      } else if (!menu.contains(event.target)) closeMenu();
-    },true);
-    document.addEventListener('contextmenu',event => {
-      const target = event.target.closest('[data-folder]');
-      if (!target && !menu.contains(event.target)) return;
-      event.preventDefault();
-      if (target && (menu.hidden || menu.dataset.folderName !== target.dataset.folder))
-        folderMenu(event,target);
-    },true);
-    document.addEventListener('keydown',e => { if (e.key === 'Escape') closeMenu(); });
-    window.addEventListener('scroll',closeMenu);
-    menu.addEventListener('focusout',closeMenu);
-    function folderMenu(event, target) {
-      const name = target.dataset.folder;
-      menu.dataset.folderName = name;
-      menu.replaceChildren();
-      const remove = button(menu,'Delete', async () => {
-        closeMenu();
+    $('delete-folder').onclick = () => {
+      if (!folder) return;
+      confirm.querySelector('span').textContent = 'Delete “'+folder+'”? Its projects will move to Unfiled.';
+      confirm.hidden = false;
+      $('cancel-folder-delete').focus();
+    };
+    $('cancel-folder-delete').onclick = () => {
+      confirm.hidden = true;
+      $('delete-folder').focus();
+    };
+    $('confirm-folder-delete').onclick = async () => {
+      if (!folder || confirm.hidden) return;
+      const name = folder;
+      confirm.hidden = true;
+      try {
         await api('/api/projects/folders?name='+encodeURIComponent(name),{method:'DELETE'});
         catalog = await api(endpoint());
         if (folder === name) folder = '';
         chooseFolder(destination === name ? '' : destination);
         render();
-      });
-      remove.setAttribute('role','menuitem');
-      menu.hidden = false;
-      const rect = target.getBoundingClientRect();
-      menu.style.left = Math.min(event.clientX || rect.left, innerWidth-menu.offsetWidth-8)+'px';
-      menu.style.top = Math.min(event.clientY || rect.bottom, innerHeight-menu.offsetHeight-8)+'px';
-      remove.focus({preventScroll:true});
-    }
+      } catch (error) { report(error.message); }
+    };
     function create(kind) {
       entry.hidden = false;
       entry.dataset.kind = kind;
@@ -155,6 +133,8 @@ window.teamProjects = async function ({snapshot, restore}) {
       finally { submit.disabled = false; }
     };
     function render() {
+      confirm.hidden = true;
+      $('delete-folder').hidden = !folder;
       const list = $('projects'), folders = $('folders');
       list.replaceChildren();
       folders.replaceChildren();
@@ -165,7 +145,6 @@ window.teamProjects = async function ({snapshot, restore}) {
           render();
         });
         el.setAttribute('aria-pressed',f === folder);
-        if (f) markFolder(el,f);
       }
       for (const p of catalog.projects) {
         if (folder !== null && p.folder !== folder) continue;

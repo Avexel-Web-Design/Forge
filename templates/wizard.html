@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='library3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='folder5') }}">
 </head>
 <body data-source="{{ source }}">
     {% if source == 'upload' and request.path != '/settings' and request.args.get('project') %}
@@ -342,7 +342,7 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='folder4') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='library3') }}"></script>
+    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='folder5') }}"></script>{% endif %}
+    <script src="{{ url_for('static', filename='wizard.js', v='folder5') }}"></script>
 </body>
 </html>
