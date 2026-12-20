@@ -23,6 +23,7 @@ export default defineConfig({
         id: "d7d50834-7fa7-4dec-adae-339e0e3a48a3",
       }),
       CAM: bindings.durableObject({ worker: "baywatch-cam", exportName: "Cam" }),
+      PROJECTS: bindings.durableObject({ worker: "baywatch-cam", exportName: "Projects" }),
       BUDGET: bindings.durableObject({ worker: "baywatch-cam", exportName: "Budget" }),
       CAM_LOGIN_KEY: bindings.secret(),
       CAM_ORIGIN_KEY: bindings.secret(),
@@ -30,6 +31,7 @@ export default defineConfig({
     },
     exports: {
       Cam: exports.durableObject({ storage: "sqlite", container: cam }),
+      Projects: exports.durableObject({ storage: "sqlite" }),
       Budget: exports.durableObject({ storage: "sqlite" }),
     },
   },

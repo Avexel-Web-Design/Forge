@@ -1,3 +1,4 @@
+import {connectProjects,testStore} from './project-store.mjs';
 // Integration test against the local Flask app, using the team DXF fixture.
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
@@ -40,7 +41,12 @@ try {
         })));
       }
     };
+    await connectProjects(page,testStore());
     await page.goto('http://127.0.0.1:7790/');
+    await page.click('#add-project');
+    await page.fill('#entry-name','Test plate');
+    await page.click('#new-entry .primary');
+    await page.waitForSelector('#all-projects');
     await check('setup');
     assert.equal(await page.locator('#stepbar, #wiz-header').count(), 0);
     await page.click('#machine-link');

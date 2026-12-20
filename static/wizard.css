@@ -663,3 +663,41 @@ input { accent-color: var(--accent); }
 .view-layers button[aria-pressed=true] { background: #262626; color: white; }
 .view-layers button[aria-pressed=true]::before { background: currentColor; }
 #show-path[aria-pressed=true]::before { color: var(--accent); }
+
+#library { max-width: 1200px; margin: auto; padding: clamp(16px, 3vw, 40px); }
+#library h1 { font-size: clamp(24px, 3vw, 32px); margin: 0 auto 0 0; }
+#library a { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+#library a:hover { color: var(--accent); }
+#library input, #library select, #project-tools :is(input,select) {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 9px 12px; font: inherit; color: var(--ink); min-width: 0; max-width: 100%;
+}
+#library .project-line, #folders, #new-entry:not([hidden]), #project-tools:not([hidden]) {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+#library > .project-line { margin-bottom: 22px; }
+#library input { flex: 1 1 220px; }
+#folders { margin: 20px 0; }
+#folders [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#library article { border-top: 1px solid var(--line); padding: 18px 0; }
+#library article a { font-size: 16px; font-weight: 600; flex: 1 1 190px; }
+#library small, #library-status, .version, #save-state { color: var(--muted); font-size: 13px; }
+.version { padding: 12px; background: var(--panel); margin-top: 6px; justify-content: space-between; }
+#project-tools { max-width: var(--page-width); width: 100%; margin: 0 auto 12px; padding-right: 46px; }
+#project-tools input { flex: 1; }
+#project-tools select { max-width: 28%; }
+#project-tools .btn[hidden] { display:none; }
+@media(max-width: 600px) {
+  #library small { flex-basis: 100%; order: 2; }
+  #project-tools:not([hidden]) { gap: 4px; margin-bottom: 6px; font-size: 12px; }
+  #project-tools :is(input,select,.btn) { padding: 6px; }
+  #save-state { font-size: 11px; }
+}
+@media (max-height: 480px) and (min-width: 700px) {
+  #project-tools:not([hidden]) {
+    position: absolute; top: var(--gutter); right: calc(var(--gutter) + 46px);
+    width: 62%; padding: 0; gap: 5px; font-size: 12px; z-index: 2;
+  }
+  #project-tools :is(input,select,.btn) { padding: 4px 7px; }
+  #project-tools:has(#save-copy:not([hidden])) { position: static; width: 100%; }
+}

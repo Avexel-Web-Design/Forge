@@ -53,3 +53,23 @@ Register **Baywatch CAM** as a private classroom app. Configure read-only docume
 Set ONSHAPE_CLIENT_ID and ONSHAPE_CLIENT_SECRET as Worker secrets and restart the container. Never put credentials in Git. The dashboard controls website access. Onshape authorization is separate and needed only to import a face.
 
 Use only documents shared with the entire team. Version and microversion geometry is shared across the installation. Live workspaces without a fresh revision identifier bypass cache. The hosted cache and call count live in a separate Durable Object. Local data stays under BAYWATCH_DATA (default ~/.local/share/baywatch-cam). The header shows successful calls by calendar year on page load and warns at 80% of 2,500. It cannot see other classroom apps or the actual company renewal date.
+
+## Team projects
+
+The Worker routes authenticated requests under `/api/projects` to the team's
+`PROJECTS` SQLite Durable Object. Preserve that binding, class and object name
+when updating the Worker. This is separate from the Dashboard database.
+
+The project library is the upload site's home page. A named project saves after
+a short pause in editing. Wait for Saved before closing the tab. Projects flushes
+pending edits before returning to the library. Opening a project loads its saved
+DXFs and geometry without calling Onshape. G-code is generated afresh.
+
+Each revision stores the project settings, geometry, placement and operations.
+DXFs are stored separately by SHA-256 and shared across revisions. Restoring
+creates another revision. Stale edits can be saved as a copy. Deletion hides a
+project and its history, retaining its records and files in storage.
+
+For local development, Flask alone has no Worker storage. The local editor can
+run without saving. With Flask on port 7790, run `node tests/library.mjs` and
+`npm run test:pages` to exercise the project API against temporary SQLite.

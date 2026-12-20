@@ -1,3 +1,4 @@
+import { projectStore } from './projects.mjs';
 import { Container, getContainer } from "@cloudflare/containers";
 import { gate } from "./access.mjs";
 
@@ -16,7 +17,10 @@ Cam.outboundByHost = {
 export default {
   fetch(request, env) {
     if (!env.CAM_ORIGIN_KEY || !env.FLASK_SECRET_KEY) return new Response("Not configured", {status: 503});
-    return gate(request, env, req => getContainer(env.CAM, "team-7790").fetch(req));
+    return gate(request, env, req =>
+      new URL(req.url).pathname.startsWith("/api/projects")
+        ? env.PROJECTS.getByName("team-7790").fetch(req)
+        : getContainer(env.CAM, "team-7790").fetch(req));
   }
 };
 
@@ -62,5 +66,19 @@ export class Budget extends DurableObject {
     const keys = Array.from({length: count}, (_, i) => path + ":" + i);
     const chunks = await storage.get(keys);
     return new Response(new Blob(keys.map(key => chunks.get(key))));
+  }
+}
+
+export class Projects extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.handle = projectStore(ctx.storage);
+  }
+  async fetch(request) {
+    try { return await this.handle(request); }
+    catch (err) {
+      console.error("Project request failed", err.message);
+      return Response.json({error:"Project request failed. Try again."}, {status:500});
+    }
   }
 }

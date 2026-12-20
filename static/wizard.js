@@ -638,6 +638,7 @@
     p.cy = s.h / 2;
     showStepError('setup', '');
     state.parts.push(p);
+    $('#wizard').dispatchEvent(new Event('projectchange'));
     renderParts();
     dbg('part-added', { name: p.name, w: p.width, h: p.height });
   }
@@ -2275,6 +2276,7 @@
     $('#btn-back').addEventListener('click', function () {
       if (state.step === 'settings') {
         if (state.source === 'upload' && history.state.fromJob) history.back();
+        else if (state.source === 'upload' && !new URLSearchParams(location.search).has('project')) location.assign('/');
         else gotoStep(beforeSettings);
         return;
       }
@@ -2305,7 +2307,7 @@
     });
     var firstPage = 'setup';
     if (state.source === 'upload') {
-      // Files stay in this tab. A reload starts a new job, so its first page is Setup.
+      // Reopen saved jobs on Setup before entering the other editing steps.
       firstPage = location.pathname === '/settings' ? 'settings' : 'setup';
       history.replaceState({ step: firstPage }, '', pageUrl(firstPage));
       window.addEventListener('popstate', function (event) {
@@ -2317,6 +2319,22 @@
       establishUploadSession();
     }
     gotoStep(firstPage, true);
+    if (state.source === 'upload' && firstPage !== 'settings') {
+      const fields = ['material','thickness','thicknessUnit','tab_spacing','origin','originAnchor','stock','parts'];
+      window.teamProjects({
+        snapshot: () => ({
+          ...Object.fromEntries(fields.map(key => [key,state[key]])), toolOrder: [...toolOrder]
+        }),
+        restore: data => {
+          for (const key of fields) state[key] = data[key];
+          toolOrder.splice(0,toolOrder.length,...data.toolOrder);
+          partSeq = Math.max(0,...state.parts.map(p => p.id));
+          for (const input of $all('#f-material input')) input.checked = input.value === state.material;
+          renderThickness();
+          renderParts();
+        }
+      });
+    }
     dbg('init', { source: state.source, authed: CFG.authenticated, theme: CFG.theme });
   }
 
