@@ -217,6 +217,7 @@ class FRCPostProcessor:
         self._pending_clearance_rapid = False
 
         # Cutting parameters (defaults - can be overridden by material presets)
+        self.max_pocket_depth = None  # depth per pocket level; None cuts pockets in one level
         self.spindle_speed = 18000  # RPM
         self.feed_rate = 75.0 if units == "inch" else 1905  # Cutting feed rate (IPM or mm/min)
         self.ramp_feed_rate = 50.0 if units == "inch" else 1270  # Ramp feed rate (IPM or mm/min)
@@ -3253,7 +3254,36 @@ class FRCPostProcessor:
         self._emit_ring_cut_with_corner_slowdown(gcode, ring, self.feed_rate)
         return start
 
+    def _pocket_in_steps(self, cut_level) -> List[str]:
+        """Cut a pocket in equal depth steps no deeper than max_pocket_depth (None means
+        one full-depth level). Each level starts its helix just above the floor the
+        previous level left, the same way stepped CAD levels lower material_top."""
+        step = getattr(self, 'max_pocket_depth', None)
+        top, bottom = self.material_top, self.cut_depth
+        total = top - bottom
+        if not step or total <= step + 1e-9:
+            return cut_level()
+        levels = int(math.ceil(total / step - 1e-9))
+        gcode = [f"(Multi-pass pocket: {levels} levels @ {total / levels:.3f}\" each, max {step:.3f}\" per level)"]
+        try:
+            for i in range(1, levels + 1):
+                self.material_top = top - total * (i - 1) / levels
+                self.cut_depth = bottom if i == levels else top - total * i / levels
+                lines = cut_level()
+                if not lines:
+                    return []  # too small or invalid: reported once, cut nothing
+                gcode.extend(lines)
+        finally:
+            self.material_top, self.cut_depth = top, bottom
+        return gcode
+
     def _generate_pocket_gcode(self, pocket_points: List[Tuple[float, float]]) -> List[str]:
+        return self._pocket_in_steps(lambda: self._pocket_level_gcode(pocket_points))
+
+    def _generate_pocket_gcode_from_polygon(self, pocket_poly: Polygon) -> List[str]:
+        return self._pocket_in_steps(lambda: self._pocket_level_gcode_from_polygon(pocket_poly))
+
+    def _pocket_level_gcode(self, pocket_points: List[Tuple[float, float]]) -> List[str]:
         """Generate G-code for a pocket with tool compensation (offset inward) and helical entry.
         Uses spiral clearing for circular pockets, contour-parallel for non-circular."""
         gcode = []
@@ -3621,7 +3651,7 @@ class FRCPostProcessor:
 
         return gcode
 
-    def _generate_pocket_gcode_from_polygon(self, pocket_poly: Polygon) -> List[str]:
+    def _pocket_level_gcode_from_polygon(self, pocket_poly: Polygon) -> List[str]:
         """Generate G-code for a pocket from a Shapely Polygon (supports interior holes/islands).
         This is the island-aware version that respects Polygon interiors."""
         gcode = []

@@ -239,8 +239,10 @@ def phases(pp, plan=None):
     detail.max_slotting_depth *= detail.tool_diameter / main.tool_diameter
     if hasattr(pp, 'machine_settings'):
         settings = pp.machine_settings
-        detail.max_slotting_depth = min(detail.max_slotting_depth, settings['detail_step'])
-        main.max_slotting_depth = min(main.max_slotting_depth, settings['main_step'])
+        for tool, cut in (('detail', detail), ('main', main)):
+            prefix = f'{pp.material_key}_{tool}_'
+            cut.max_slotting_depth = settings[prefix + 'contour_step']
+            cut.max_pocket_depth = settings[prefix + 'pocket_step']
     result = {group: [] for group, _ in PHASES}
     result['tab_removal'] = []
     for key, shape in items.items():

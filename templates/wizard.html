@@ -173,7 +173,7 @@
                                 <div class="tool-settings">
                                     <strong>{{ name }}</strong>
                                     <label>Tool number<input name="{{ key }}_slot" type="number" min="1" max="99" step="1" required></label>
-                                    <label>Max {{ 'peck' if key == 'drill' else 'contour pass' }} (in)<input name="{{ key }}_step" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>
+                                    {% if key == 'drill' %}<label>Max peck (in)<input name="drill_step" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>{% endif %}
                                 </div>
                                 {% endfor %}
                             </fieldset>

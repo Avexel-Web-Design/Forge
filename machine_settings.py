@@ -10,8 +10,12 @@ from baywatch import MACHINE, CUTTERS
 DEFAULTS = {
     'wasteboard': MACHINE['machining']['z_reference']['sacrifice_board_depth'],
     'detail_slot': 1, 'main_slot': 2, 'drill_slot': 3,
-    'detail_step': .05, 'main_step': .1, 'drill_step': .05,
+    'drill_step': .05,
 }
+# Former team-wide contour caps, now per material. Saved values still lower the new defaults.
+LEGACY_STEPS = {'detail': .05, 'main': .1}
+ENDMILL_SCALE = {'detail': CUTTERS['detail']['diameter'] / CUTTERS['main']['diameter'], 'main': 1}
+MAX_STEP = 1
 SLOTS = ('detail_slot', 'main_slot', 'drill_slot')
 
 
@@ -26,6 +30,9 @@ for material, preset in MACHINE['materials'].items():
         for field in ('spindle_speed', 'plunge_rate', 'feed_rate', 'ramp_feed_rate'):
             if tool != 'drill' or field in ('spindle_speed', 'plunge_rate'):
                 DEFAULTS[prefix + field] = preset[field]
+        if tool in LEGACY_STEPS:
+            step = round(min(preset['max_slotting_depth'] * ENDMILL_SCALE[tool], LEGACY_STEPS[tool]), 4)
+            DEFAULTS[prefix + 'contour_step'] = DEFAULTS[prefix + 'pocket_step'] = step
 
 
 def validate(values):
@@ -46,6 +53,8 @@ def validate(values):
                 raise ValueError('Tool numbers must be whole numbers from 1 to 99.')
         else:
             low, high = (0, .02) if key == 'wasteboard' else (.001, DEFAULTS[key])
+            if key.endswith(('_contour_step', '_pocket_step')):
+                high = MAX_STEP
             if key.endswith('_z'):
                 low, high = 0, 5.5
             if type(value) not in (int, float) or not low <= value <= high or round(value, 4) != value:
@@ -74,7 +83,20 @@ def settings(update=None):
                 db.execute('INSERT OR REPLACE INTO machine VALUES (1,?)', (json.dumps(record),))
     if record.get('conflict'):
         raise ValueError('Settings changed. Reopen settings and try again.')
-    return {'revision': record['revision'], 'values': validate({**DEFAULTS, **record.get('values', {})})}
+    return {'revision': record['revision'], 'values': validate(upgrade(record.get('values', {})))}
+
+
+def upgrade(saved):
+    """Fill new settings from defaults and carry lowered team-wide contour caps into each material."""
+    values = dict(DEFAULTS)
+    for tool, cap in LEGACY_STEPS.items():
+        old = saved.get(tool + '_step')
+        if type(old) in (int, float) and old < cap:
+            for key in values:
+                if key.endswith(f'_{tool}_contour_step') or key.endswith(f'_{tool}_pocket_step'):
+                    values[key] = min(values[key], old)
+    values.update((k, v) for k, v in saved.items() if k in DEFAULTS)
+    return values
 
 
 def machine_api():

@@ -94,7 +94,7 @@ def test_shared_settings(client):
     code = submit(client, {'h1': dict(operation='drill')}).json['gcode']
     assert 'MANUALLY LOAD T7' in code and 'M6' not in code
     assert 'G1 Z0.2300' in code and lowest_z(code) == -.004
-    for change in [dict(wasteboard=.5), dict(main_slot=7), dict(main_step=0), dict(detail_slot=1.1)]:
+    for change in [dict(wasteboard=.5), dict(main_slot=7), dict(plywood_main_pocket_step=0), dict(detail_slot=1.1)]:
         with pytest.raises(ValueError):
             machine_settings.validate(dict(values, **change))
 
@@ -241,6 +241,24 @@ def test_group_speeds_and_atc_gate(client):
     update_settings(client,atc_verified=1)
     result = submit(client,plan).json
     assert result['filename'], result['preflight']
+
+
+def test_material_pass_depths(client):
+    def levels(code, label):
+        return [float(z) for z in re.findall(r'Multi-pass ' + label + r': (\d+)', code)]
+    plan = {'p1': dict(operation='pocket', tool='main'), 'outer': dict(operation='contour', tool='main')}
+    update_settings(client, plywood_main_contour_step=.13, plywood_main_pocket_step=.06)
+    code = submit(client, plan).json['gcode']
+    assert levels(code, 'pocket') == [5] and levels(code, 'perimeter') == [2]
+    update_settings(client, plywood_main_pocket_step=1)
+    assert levels(submit(client, plan).json['gcode'], 'pocket') == []
+
+
+def test_team_wide_contour_cap_carries_into_materials():
+    values = machine_settings.upgrade({'main_step': .03, 'detail_step': .05, 'wasteboard': .01})
+    assert 'main_step' not in values and values['wasteboard'] == .01
+    assert values['plywood_main_contour_step'] == values['srpp_main_pocket_step'] == .03
+    assert values['plywood_detail_contour_step'] == .05
 
 
 def test_cutter_sweep_exceeds_bed(client):
