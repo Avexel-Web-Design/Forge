@@ -22,7 +22,7 @@ try {
     const check = async step => {
       assert.equal(new URL(page.url()).pathname, step === 'setup' ? '/' : '/' + step);
       assert.deepEqual(await page.locator('.step:visible').evaluateAll(nodes => nodes.map(n => n.dataset.step)), [step]);
-      assert.equal(await page.locator('[aria-current="step"]').getAttribute('data-step'), step);
+
       assert.equal(await page.locator('#wiz-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
       const section = await page.locator('.step:visible').boundingBox();
       const nav = await page.locator('#wiz-body > #wiz-nav').boundingBox();
@@ -42,7 +42,13 @@ try {
     };
     await page.goto('http://127.0.0.1:7790/');
     await check('setup');
-    assert.equal(await page.locator('#stepbar li').count(), 3);
+    assert.equal(await page.locator('#stepbar, #wiz-header').count(), 0);
+    await page.click('#machine-link');
+    await check('settings');
+    await page.waitForSelector('#machine-form input:enabled');
+    assert.equal(await page.inputValue('[name=wasteboard]'), '0.008');
+    await page.click('#btn-back');
+    await check('setup');
     const setupWidth = await page.locator('.step:visible').evaluate(el => el.clientWidth);
     assert.equal(await page.isVisible('#dropzone'), true);
     const thickness = page.getByLabel('Thickness', {exact:true});
@@ -72,7 +78,7 @@ try {
     await page.click('#btn-next');
     await check('setup');
     assert.match(await page.innerText('#setup-errors'), /Upload at least one DXF/);
-    await page.click('#stepbar [data-step="preview"]');
+
     await check('setup');
     assert.ok(await page.isVisible('#setup-errors'));
     await page.setInputFiles('#f-dxf', {name:'bad.txt', mimeType:'text/plain', buffer:Buffer.from('bad')});
@@ -93,6 +99,21 @@ try {
     assert.equal(await page.locator('#parts-list li').count(), 1);
     await page.goForward();
     await check('layout');
+    await page.click('#btn-next');
+    await check('toolpaths');
+    await page.click('#btn-next');
+    assert.match(await page.innerText('#toolpaths-errors'), /Select at least/);
+    await page.click('#auto-cuts');
+    await page.click('#clear-cuts');
+    await page.click('#feature-drawing circle:last-of-type');
+    await page.click('button[value=drill]');
+    await page.getByRole('button', {name:'Depth', exact:true}).click();
+    await page.fill('.depth input:visible', '0.1');
+    await page.click('#machine-link');
+    await check('settings');
+    await page.click('#btn-back');
+    await check('toolpaths');
+    assert.equal(await page.inputValue('.depth input:visible'), '0.1');
     // Leave while the first generation is in flight. The old request must be
     // cancelled before a new layout can enable Download.
     const pending = page.waitForRequest('**/process-job');
@@ -105,7 +126,7 @@ try {
     const cancelled = page.waitForEvent('requestfailed', req => req === firstRequest);
     await page.click('#btn-back');
     await cancelled;
-    await check('layout');
+    await check('toolpaths');
     await page.click('#btn-next');
     await check('preview');
     assert.equal(await page.locator('.step:visible').evaluate(el => el.clientWidth), setupWidth);
@@ -134,8 +155,10 @@ try {
     assert.match((await download).suggestedFilename(), /[.]nc$/);
     await check('preview');
     await page.click('#btn-back');
+    await check('toolpaths');
+    await page.click('#btn-back');
     await check('layout');
-    await page.click('#stepbar [data-step="setup"]');
+    await page.click('#btn-back');
     await check('setup');
     assert.equal(await page.inputValue('#f-material input:checked'), 'srpp');
     await page.route('**/part-outline', route => route.fulfill({

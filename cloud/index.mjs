@@ -29,6 +29,17 @@ export class Budget extends DurableObject {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     const storage = this.ctx.storage;
+    if (path === "/machine") {
+      const update = request.method === "PUT" ? await request.json() : null;
+      return storage.transaction(async tx => {
+        const current = await tx.get("machine") || { revision: 0 };
+        if (!update) return Response.json(current);
+        if (update.revision !== current.revision) return Response.json({ conflict: true });
+        const next = { ...update, revision: current.revision + 1 };
+        await tx.put("machine", next);
+        return Response.json(next);
+      });
+    }
     if (path === "/usage") {
       const key = "usage:" + new Date().getUTCFullYear();
       const count = await storage.get(key) || 0;

@@ -1101,7 +1101,7 @@ class FRCPostProcessor:
             # down (peck drill), not milling.
             if self.config.machine_controller == 'grblHAL':
                 # The sheet planner assigns actual cutters after placement.
-                self.holes.append({'center': center, 'diameter': diameter})
+                self.holes.append({'center': center, 'diameter': diameter, 'feature': f'h{len(self.holes)}'})
                 continue
             if diameter < self.tool_diameter - self.hole_size_tolerance:
                 error_msg = f"Hole at ({center[0]:.3f}, {center[1]:.3f}) has diameter {diameter:.3f}\" which is too small for {self.tool_diameter:.3f}\" tool"
@@ -1355,6 +1355,9 @@ class FRCPostProcessor:
 
         print(f"\nIdentified perimeter and {len(self.pockets)} pockets")
 
+        # DXF entity order survives placement. Travel order changes after rotation.
+        self.pocket_ids = {id(points): f'p{idx}' for _, points, idx in polygons[1:]
+                           if idx not in circle_to_path_map}
         # Sort pockets to minimize travel time
         self._sort_pockets()
 

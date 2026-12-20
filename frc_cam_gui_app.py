@@ -429,6 +429,7 @@ TEAM_CONFIG_TTL_SECONDS = 600  # 10 minutes
 
 
 import baywatch
+import machine_settings
 import onshape_budget
 
 def _load_team_config_into_session(client):
@@ -641,7 +642,9 @@ def _compute_dxf_outline(path):
                 inner.append([[round(x - minx, 4), round(y - miny, 4)]
                               for (x, y) in pocket])
     return {'width': round(width, 4), 'height': round(height, 4),
-            'outline': outline, 'holes': holes, 'inner': inner}
+            'outline': outline, 'holes': holes, 'inner': inner,
+            'features': [{'id': key, 'options': baywatch.operations(pp, key, shape)}
+                         for key, shape in baywatch.features(pp)] if not pp.layer_data else []}
 
 
 @app.route('/session/verify', methods=['POST'])
@@ -659,6 +662,11 @@ def session_verify():
     return jsonify({'ok': False, 'error': 'Verification failed.'}), 403
 
 
+app.add_url_rule('/api/machine', view_func=machine_settings.machine_api, methods=['GET', 'PUT'])
+
+
+@app.route('/settings')
+@app.route('/toolpaths')
 @app.route('/parts')
 @app.route('/layout')
 @app.route('/preview')
@@ -1119,6 +1127,8 @@ def process_job():
 
         log(f"[JOB] {len(parts_spec)} parts, tool {tool_diameter}, material {material}, thickness {thickness}")
 
+        settings = machine_settings.settings()['values']
+        slots = {i: settings[key] for i, key in enumerate(machine_settings.SLOTS, 1)}
         # Pass 1: build + place each part; collect footprints for layout validation.
         prepared = []
         placed = []
@@ -1142,6 +1152,11 @@ def process_job():
             if user_name:
                 pp.user_name = user_name
             pp.tab_spacing = tab_spacing
+            pp.machine_settings = settings
+            pp.tool_slots = slots
+            pp.sacrifice_board_depth = settings['wasteboard']
+            pp.cut_depth = -pp.sacrifice_board_depth
+            pp.peck_drill_depth = min(pp.peck_drill_depth, settings['drill_step'])
             pp.load_dxf(saved_paths[fidx])
             pp.transform_coordinates('bottom-left', rotation,
                                      placement_offset=(place_x, place_y),
@@ -1175,7 +1190,7 @@ def process_job():
         part_jobs = []
         response_parts = []
         for i, item in enumerate(prepared):
-            phases = baywatch.phases(item['pp'])
+            phases = baywatch.phases(item['pp'], parts_spec[i].get('operations'))
             if phases['errors']:
                 for e in phases['errors']:
                     gen_errors.append({'part_index': i, 'name': item['name'], 'error': e})
@@ -1224,6 +1239,7 @@ def process_job():
             'cycle_time_seconds': result.stats.get('cycle_time_seconds'),
             'stock': {'width': round(stock_w, 4), 'height': round(stock_h, 4)},
             'parts': response_parts,
+            'tools': {str(slots[n]): tool['diameter'] for n, tool in baywatch.TOOLS.items()},
             'warnings': job_warnings,
         })
 

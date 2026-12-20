@@ -15,7 +15,7 @@ const html = (body, policy) => new Response(body, { headers: {
 // Dashboard cookies stay on dash. Only an encrypted, short-lived grant crosses hosts.
 async function member(env, id) {
   return env.DASHBOARD.prepare(
-    "SELECT a.id FROM sessions s JOIN accounts a ON a.id=s.account_id " +
+    "SELECT a.id, a.role FROM sessions s JOIN accounts a ON a.id=s.account_id " +
     "WHERE s.id=? AND s.expires_at>? AND a.status='approved' " +
     "AND (a.google_subject IS NOT NULL OR a.secondary_google_subject IS NOT NULL)"
   ).bind(id, new Date().toISOString()).first();
@@ -72,7 +72,7 @@ export async function gate(request, env, forward) {
   const sid = await open(key, cookie(request, cookieName), cam);
   const actor = sid && await member(env, sid);
   if (!actor) {
-    if (["/", "/parts", "/layout", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
+    if (["/", "/parts", "/layout", "/toolpaths", "/settings", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
     if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
       return html('<a href="' + dash + '/cam-login" target="_top">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
     }
@@ -80,8 +80,12 @@ export async function gate(request, env, forward) {
   }
   const headers = new Headers(request.headers);
   for (const h of ["authorization","cookie","x-forwarded-host","x-forwarded-proto","x-cam-account","x-cam-key"]) headers.delete(h);
+  for (const name of Array.from(headers.keys())) {
+    if (name.replaceAll("_", "-").startsWith("x-cam-")) headers.delete(name);
+  }
   const session = cookie(request, "session");
   if (session) headers.set("Cookie", "session=" + session);
+  headers.set("X-Cam-Staff", ["captain", "mentor", "coach"].includes(actor.role) ? "1" : "0");
   headers.set("X-Cam-Account", String(actor.id));
   headers.set("X-Cam-Key", env.CAM_ORIGIN_KEY);
   headers.set("X-Forwarded-Proto", "https");

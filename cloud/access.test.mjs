@@ -38,11 +38,19 @@ test("approved dashboard session, handoff origin and revocation", async () => {
   assert.equal(login.status,303);
   assert.equal(login.headers.get("location"), cam + "/");
   const cookie = login.headers.get("Set-Cookie").split(";")[0];
-  const request = new Request(cam+"/",{headers:{cookie:cookie+"; session=abc; unrelated=drop","X-Cam-Account":"attacker"}});
+  const request = new Request(cam+"/",{headers:{cookie:cookie+"; session=abc; unrelated=drop","X-Cam-Account":"attacker","X-Cam-Staff":"1","X_Cam_Staff":"1"}});
   await gate(request,env,req=>{
     assert.equal(req.headers.get("X-Cam-Account"),"7790");
     assert.equal(req.headers.get("Cookie"),"session=abc");
+    assert.equal(req.headers.get("X-Cam-Staff"), "0");
+    assert.equal(req.headers.get("X_Cam_Staff"), null);
   });
+  for (const role of ["captain", "coach", "mentor", "student"]) {
+    const auth = {...env, DASHBOARD:{prepare:()=>({bind:()=>({first:async()=>({id:7790,role})})})}};
+    await gate(request, auth, req => {
+      assert.equal(req.headers.get("X-Cam-Staff"), role === "student" ? "0" : "1");
+    });
+  }
   const revoked = {...env, DASHBOARD:{prepare:()=>({bind:()=>({first:async()=>null})})}};
   assert.equal((await gate(request,revoked,block)).status,302);
 });

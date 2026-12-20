@@ -5,24 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='layout3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='paths1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
-        <header id="wiz-header">
-            <div class="brand"><img src="/static/baywatch.webp" width="32" height="32" alt=""><span>Baywatch <b>CAM</b></span><small>7790</small></div>
-            <div class="config-info">
-                <p class="config-status">AltMill MK2 · Onshape calls this year {{ api_calls }} / ~{{ api_limit }}</p>
-                {% if api_calls >= api_limit * 0.8 %}<strong role="alert">API budget low. Use DXF upload.</strong>{% endif %}
-            </div>
-            <ol id="stepbar" aria-label="Steps">
-                <li data-step="setup" data-num="1" class="active" role="button" tabindex="0">Setup</li>
-                <li data-step="layout" data-num="2" role="button" tabindex="0">Layout</li>
-                <li data-step="preview" data-num="3" role="button" tabindex="0">Preview</li>
-            </ol>
-        </header>
-
         <main id="wiz-body">
+            <button type="button" id="machine-link" aria-label="Machine settings">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m10 2-.6 2.3-2 .9-2.1-1.1-2.5 3.7 1.8 1.8-.2 2.4-2 1.5 1.7 4.1 2.5-.3 1.8 1.5.2 2.4 4.4.8 1-2.3 2.2-.7 2.1 1.1 3-3.5-1.6-2 .3-2.3 2-1.5-1.6-4.2-2.5.2-1.8-1.5-.2-2.4Z"/>
+                    <circle cx="12" cy="12" r="3.5"/>
+                </svg>
+            </button>
 
             <!-- ===== SETUP ===== -->
             <section class="step" data-step="setup">
@@ -108,6 +101,54 @@
                 <h2>Layout</h2>
                 <canvas id="layout-canvas" width="600" height="400"></canvas>
                 <div id="layout-errors" class="errors" role="alert"></div>
+            </section>
+
+            <section class="step" data-step="toolpaths" hidden>
+                <h2>Toolpaths</h2>
+                <div id="part-picker"></div>
+                <div class="planner">
+                    <div class="feature-map">
+                        <svg id="feature-drawing" aria-label="Part features"></svg>
+                        <div class="cut-summary">
+                            <span id="cut-count"></span>
+                            <button type="button" class="btn small" id="auto-cuts">Auto assign</button>
+                            <button type="button" class="btn small" id="clear-cuts">Clear</button>
+                        </div>
+                    </div>
+                    <div>
+                        <p id="cut-guide" class="hint"></p>
+                        <div id="feature-list"></div>
+                    </div>
+                </div>
+                <div class="errors" id="toolpaths-errors" role="alert"></div>
+            </section>
+
+            <section class="step" data-step="settings" hidden>
+                <h2>Machine settings</h2>
+                <p class="hint">AltMill MK2 4×4 · Shared by the entire team. Changes apply to newly generated programs.</p>
+                <form id="machine-form" novalidate>
+                    <fieldset disabled>
+                        <legend>Through cuts</legend>
+                        <label>Wasteboard penetration (in)
+                            <input name="wasteboard" type="number" min="0" max="0.02" step="0.0001" required>
+                        </label>
+                    </fieldset>
+                    <fieldset disabled>
+                        <legend>Tool changer</legend>
+                        <p class="hint">Match tool numbers to the controller. Material limits still apply.</p>
+                        {% for key, name, maximum in [('detail', '⅛″ detail endmill', 0.05), ('main', '¼″ main endmill', 0.1), ('drill', '.201″ drill', 0.05)] %}
+                        <div class="tool-settings">
+                            <strong>{{ name }}</strong>
+                            <label>Tool number<input name="{{ key }}_slot" type="number" min="1" max="99" step="1" required></label>
+                            <label>Max {{ 'peck' if key == 'drill' else 'contour pass' }} (in)<input name="{{ key }}_step" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>
+                        </div>
+                        {% endfor %}
+                    </fieldset>
+                    <button type="submit" class="btn primary" hidden>Save for team</button>
+                    <p id="machine-status" role="status"></p>
+                </form>
+                <p class="hint">Onshape calls this year · {{ api_calls }} / ~{{ api_limit }}</p>
+                {% if api_calls >= api_limit * 0.8 %}<strong role="alert">API budget low. Use DXF upload.</strong>{% endif %}
             </section>
 
             <!-- ===== PREVIEW ===== -->
@@ -255,6 +296,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='layout3') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='paths1') }}"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@
   var CFG = window.PenguinCAM || { source: 'upload', bed: { width: 24, height: 24 }, defaultTool: 0.157, defaultToolText: '4mm', machines: {} };
   var DEBUG = /(?:^|[?&])debug=1(?:&|$)/.test(location.search);
 
-  var ALL_STEPS = ['setup', 'layout', 'preview'];
+  var ALL_STEPS = ['setup', 'layout', 'toolpaths', 'preview'];
   // Every mode uses the Layout step. In 2D it nests parts on a sheet; in tubing it's
   // used only to orient the face(s) to the tube-jig axis (see the tube handling in the
   // rotate + validate paths below). 2.5D is a single part positioned at the origin.
@@ -294,17 +294,7 @@
   }
 
   /* ------------------------------------------------------------ step nav */
-  // Number and show only the steps in the current (mode-dependent) sequence. Numbers
-  // reflect sequence position, so they don't renumber as you advance or complete steps.
-  function renderStepbar() {
-    var list = steps();
-    $all('#stepbar li').forEach(function (li) {
-      var i = list.indexOf(li.getAttribute('data-step'));
-      if (i < 0) { li.hidden = true; }
-      else { li.hidden = false; li.setAttribute('data-num', i + 1); }
-    });
-  }
-
+  var beforeSettings = "setup";
   function pageUrl(name) {
     return (name === 'setup' ? '/' : '/' + name) + location.search;
   }
@@ -314,14 +304,14 @@
     if (viewer && name !== 'preview') viewer.pause();
     if (previewRequest) { previewRequest.abort(); previewRequest = null; }
     state.lastResponse = null;
+    if (name === 'settings' && state.step !== 'settings') beforeSettings = state.step;
     state.step = name;
-    renderStepbar();
     $all('.step').forEach(function (section) {
       section.hidden = section.dataset.step !== name;
     });
     var heading = $('.step:not([hidden]) h2');
     if (state.source === 'upload') {
-      if (!fromHistory) history.pushState({ step: name }, '', pageUrl(name));
+      if (!fromHistory) history.pushState({ step: name, fromJob: true }, '', pageUrl(name));
       document.title = heading.textContent + ' · Baywatch CAM';
       $('#wizard').dataset.page = name;
     }
@@ -329,19 +319,19 @@
     heading.tabIndex = -1;
     heading.focus({ preventScroll: true });
     var order = steps();
-    $all('#stepbar li').forEach(function (li) {
-      var s = li.getAttribute('data-step');
-      li.classList.toggle('active', s === name);
-      if (s === name) li.setAttribute('aria-current', 'step');
-      else li.removeAttribute('aria-current');
-      li.classList.toggle('done', order.indexOf(s) >= 0 && order.indexOf(s) < order.indexOf(name));
-    });
+    var settingsOpen = name === 'settings';
+    $('#machine-link').hidden = settingsOpen;
+    if (settingsOpen) loadMachine();
+    if (name === 'toolpaths') renderToolpaths();
     var idx = order.indexOf(name);
     $('#btn-back').disabled = idx === 0;
     var nextBtn = $('#btn-next');
     var isPreview = name === 'preview';
-    nextBtn.hidden = isPreview;
-    if (!isPreview) nextBtn.textContent = 'Next · ' + $all('#stepbar li')[idx + 1].textContent;
+    nextBtn.hidden = isPreview || settingsOpen;
+    if (!nextBtn.hidden) {
+      var next = order[idx + 1];
+      nextBtn.textContent = 'Next · ' + next[0].toUpperCase() + next.slice(1);
+    }
     $('#final-action').hidden = !isPreview;
     if (name === 'layout') {
       // Tubing shares one orientation across both faces; select them together so the
@@ -380,6 +370,7 @@
   }
 
   function canLeave(name) {
+    if (name === 'toolpaths') return validateCuts();
     if (name === 'setup' && state.parts.length === 0) {
       showStepError('setup', state.source === 'upload'
         ? 'Upload at least one DXF before continuing.'
@@ -396,9 +387,13 @@
     return true;
   }
 
-  // Jump to a step via the stepbar. Backward is always allowed; forward must clear the
+  // Backward is always allowed. Forward must clear the
   // same gates as pressing Next through each intervening step.
   function navigateTo(name, fromHistory) {
+    if (name === 'settings' || (state.step === 'settings' && steps().includes(name))) {
+      gotoStep(name, fromHistory);
+      return;
+    }
     var order = steps();
     var target = order.indexOf(name), cur = order.indexOf(state.step);
     if (target < 0 || target === cur) return;
@@ -528,7 +523,6 @@
       }
     }
     var tf = $('#tube-fields'); if (tf) tf.hidden = !isTube;
-    renderStepbar();
     updatePartsModeNote();
   }
 
@@ -598,6 +592,9 @@
       name: data.name || ('part ' + (partSeq)),
       width: data.width, height: data.height,
       outline: data.outline, holes: data.holes || [], inner: data.inner || [],
+      features: (data.features || []).map(function (feature) {
+        return Object.assign(feature, {operation: 'skip', depth: null});
+      }),
       file: file,
       cx: 0, cy: 0, rotation: 0, flipped: false,
     };
@@ -1295,6 +1292,7 @@
         file_index: i, name: p.name,
         place_x: pl.x - bb.minX, place_y: pl.y - bb.minY,
         rotation: p.rotation, mirror: !!p.flipped,
+        operations: Object.fromEntries(p.features.map(f => [f.id, {operation: f.operation, depth: f.depth}])),
       });
       fd.append('file_' + i, p.file, p.name + '.dxf');
     });
@@ -1362,6 +1360,7 @@
     else { n = resp.parts ? (resp.parts.length + ' part(s)') : '1 part'; }
     $('#preview-stats').textContent = [n, t].filter(Boolean).join(' · ');
     $('#btn-do').disabled = false;   // gcode ready — enable the save/download action
+    if (resp.tools) CFG.tools = resp.tools;
     show3DPreview(resp);
   }
 
@@ -1503,6 +1502,190 @@
   }
 
   /* ----------------------------------------------------------------- init */
+  // Each feature belongs to the original DXF, independent of its sheet placement.
+  var activePart;
+  function renderToolpaths(part = activePart) {
+    activePart = state.parts.includes(part) ? part : state.parts[0];
+    part = activePart;
+    const picker = $('#part-picker'), drawing = $('#feature-drawing'), list = $('#feature-list');
+    picker.replaceChildren();
+    drawing.replaceChildren();
+    list.replaceChildren();
+    showStepError('toolpaths', '');
+    function button(parent, text, action, pressed) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = text;
+      el.setAttribute('aria-pressed', String(pressed));
+      el.onclick = action;
+      parent.append(el);
+      return el;
+    }
+    state.parts.forEach((p, i) => button(picker, (i + 1) + ' · ' + p.name, () => renderToolpaths(p), p === part));
+    const unit = state.thicknessUnit, factor = unit === 'mm' ? 25.4 : 1;
+    const format = inches => Number((inches * factor).toFixed(6));
+    $('#cut-guide').textContent = 'Depth from top · ' + format(state.thickness) + ' ' + unit + ' stock';
+    const pad = Math.max(part.width, part.height) * .08;
+    drawing.setAttribute('viewBox', [-pad, -pad, part.width + 2 * pad, part.height + 2 * pad].join(' '));
+    function count() {
+      const n = part.features.filter(f => f.operation !== 'skip').length;
+      $('#cut-count').textContent = n + ' of ' + part.features.length + ' selected';
+    }
+    function bulk(enable) {
+      part.features.forEach(f => {
+        f.operation = enable ? f.options[0] : 'skip';
+        f.depth = null;
+      });
+      renderToolpaths(part);
+    }
+    $('#auto-cuts').onclick = () => bulk(true);
+    $('#clear-cuts').onclick = () => bulk(false);
+    let holeIndex = 0, pocketIndex = 0;
+    part.features.forEach((feature, index) => {
+      const outer = feature.id === 'outer';
+      const hole = feature.id.startsWith('h') ? part.holes[holeIndex++] : null;
+      const shape = document.createElementNS('http://www.w3.org/2000/svg', hole ? 'circle' : 'path');
+      if (hole) {
+        shape.setAttribute('cx', hole.cx);
+        shape.setAttribute('cy', part.height - hole.cy);
+        shape.setAttribute('r', hole.r);
+      } else {
+        const ring = outer ? part.outline : part.inner[pocketIndex++];
+        shape.setAttribute('d', 'M' + ring.map(([x,y]) => x + ',' + (part.height-y)).join('L') + 'Z');
+      }
+      shape.setAttribute('vector-effect', 'non-scaling-stroke');
+      if (outer) drawing.prepend(shape);
+      else drawing.append(shape);
+      const row = document.createElement('div');
+      row.className = 'feature-row';
+      row.innerHTML = '<strong></strong><div class="operation"></div><div class="depth"></div>';
+      const label = outer ? 'Outer profile' : hole ? 'Hole ' + holeIndex + ' · Ø ' + format(hole.r * 2) + ' ' + unit : 'Region ' + pocketIndex;
+      row.firstChild.textContent = label;
+      list.append(row);
+      function highlight() {
+        list.querySelector('.selected')?.classList.remove('selected');
+        drawing.querySelector('.selected')?.classList.remove('selected');
+        row.classList.add('selected');
+        shape.classList.add('selected');
+      }
+      row.onfocusin = row.onpointerenter = row.onclick = highlight;
+      shape.onclick = () => {
+        highlight();
+        row.scrollIntoView({block: 'nearest'});
+        row.querySelector('[aria-pressed=true]').focus({preventScroll: true});
+      };
+      const ops = row.querySelector('.operation'), depth = row.querySelector('.depth');
+      const field = document.createElement('input');
+      field.type = 'text';
+      field.inputMode = 'decimal';
+      field.placeholder = unit;
+      field.setAttribute('aria-label', label + ' depth in ' + unit);
+      field.value = feature.depth ? format(feature.depth) : '';
+      field.oninput = () => {
+        feature.depth = parseLength(field.value, unit) || 0;
+        field.classList.toggle('invalid', !validDepth(feature));
+        if (validDepth(feature)) showStepError('toolpaths', '');
+      };
+      const through = button(depth, 'Through', () => {
+        feature.depth = null;
+        field.value = '';
+        field.classList.remove('invalid');
+        sync();
+      }, false);
+      const custom = button(depth, 'Depth', () => {
+        if (feature.depth == null) feature.depth = 0;
+        sync();
+        field.focus();
+      }, false);
+      depth.append(field);
+      function sync() {
+        shape.classList.toggle('enabled', feature.operation !== 'skip');
+        depth.hidden = feature.operation === 'skip';
+        field.hidden = feature.depth == null;
+        through.setAttribute('aria-pressed', String(field.hidden));
+        custom.setAttribute('aria-pressed', String(!field.hidden));
+        for (const el of ops.children) el.setAttribute('aria-pressed', String(feature.operation === el.value));
+        count();
+      }
+      feature.options.forEach(op => {
+        const el = button(ops, op[0].toUpperCase() + op.slice(1), () => {
+          feature.operation = op;
+          sync();
+        }, false);
+        el.value = op;
+      });
+      sync();
+      if (!index) highlight();
+    });
+    count();
+  }
+
+  function validDepth(f) {
+    return f.depth == null || (f.depth >= .0001 && f.depth <= state.thickness - .0001);
+  }
+
+  function validateCuts() {
+    for (const part of state.parts) {
+      const enabled = part.features.filter(f => f.operation !== 'skip');
+      const invalid = enabled.find(f => !validDepth(f));
+      if (!enabled.length || invalid) {
+        renderToolpaths(part);
+        showStepError('toolpaths', part.name + (invalid
+          ? ' — Enter a positive depth less than the stock thickness or choose Through.'
+          : ' — Select at least one cut.'));
+        if (invalid) {
+          const row = $('#feature-list').children[part.features.indexOf(invalid)];
+          row.querySelector('input').classList.add('invalid');
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  var machineRevision, machineRequest = 0;
+  async function loadMachine(update) {
+    const token = ++machineRequest;
+    const form = $('#machine-form'), status = $('#machine-status');
+    const submit = form.querySelector('button');
+    form.querySelectorAll('fieldset').forEach(el => el.disabled = true);
+    submit.disabled = true;
+    status.textContent = update ? 'Saving…' : 'Loading…';
+    try {
+      const response = await fetch('/api/machine', update ? {
+        method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(update)
+      } : {cache: 'no-store'});
+      const data = await response.json();
+      if (token !== machineRequest) return;
+      if (!response.ok) throw new Error(data.error || 'Settings unavailable.');
+      machineRevision = data.revision;
+      for (const [key, value] of Object.entries(data.values)) form.elements[key].value = value;
+      submit.hidden = !data.editable;
+      status.textContent = !data.editable ? 'Captains, mentors and coaches can edit these settings.'
+        : update ? 'Saved for the team.' : '';
+      if (!data.editable) return;
+    } catch (error) {
+      if (token !== machineRequest) return;
+      status.textContent = error.message;
+      if (!update) return;
+    }
+    form.querySelectorAll('fieldset').forEach(el => el.disabled = false);
+    submit.disabled = false;
+  }
+
+  function saveMachine(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const invalid = form.querySelector('input:invalid');
+    if (invalid) {
+      $('#machine-status').textContent = 'Enter a value from ' + invalid.min + ' to ' + invalid.max + ' in increments of ' + invalid.step + '.';
+      invalid.focus();
+      return;
+    }
+    const values = Object.fromEntries(Array.from(new FormData(form), ([key, val]) => [key, Number(val)]));
+    loadMachine({revision: machineRevision, values});
+  }
+
   function bindNav() {
     $('#btn-next').addEventListener('click', function () {
       var order = steps();
@@ -1511,22 +1694,19 @@
         gotoStep(order[idx + 1]);
       }
     });
+    $('#machine-link').onclick = () => gotoStep('settings');
+    $('#machine-form').onsubmit = saveMachine;
     $('#btn-back').addEventListener('click', function () {
+      if (state.step === 'settings') {
+        if (state.source === 'upload' && history.state.fromJob) history.back();
+        else gotoStep(beforeSettings);
+        return;
+      }
       var order = steps();
       var idx = order.indexOf(state.step);
       if (idx > 0) gotoStep(order[idx - 1]);
     });
 
-    // Clickable stepper pills (delegated), keyboard-activatable.
-    var bar = $('#stepbar');
-    function pillActivate(e) {
-      var li = e.target.closest ? e.target.closest('li[data-step]') : null;
-      if (!li) return;
-      if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      navigateTo(li.getAttribute('data-step'));
-    }
-    if (bar) { bar.addEventListener('click', pillActivate); bar.addEventListener('keydown', pillActivate); }
   }
 
   function init() {
@@ -1547,9 +1727,11 @@
       var d = e.data;
       if (d && typeof d === 'object' && (d.theme === 'light' || d.theme === 'dark')) applyTheme(d.theme);
     });
+    var firstPage = 'setup';
     if (state.source === 'upload') {
       // Files stay in this tab. A reload starts a new job, so its first page is Setup.
-      history.replaceState({ step: 'setup' }, '', pageUrl('setup'));
+      firstPage = location.pathname === '/settings' ? 'settings' : 'setup';
+      history.replaceState({ step: firstPage }, '', pageUrl(firstPage));
       window.addEventListener('popstate', function (event) {
         var target = event.state && event.state.step;
         navigateTo(target, true);
@@ -1558,7 +1740,7 @@
       });
       establishUploadSession();
     }
-    gotoStep('setup', true);
+    gotoStep(firstPage, true);
     dbg('init', { source: state.source, authed: CFG.authenticated, theme: CFG.theme });
   }
 

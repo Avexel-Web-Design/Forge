@@ -11,7 +11,13 @@ uv pip install -r requirements.txt pytest
 .venv/bin/gunicorn --bind 127.0.0.1:7790 frc_cam_gui_app:app
 ```
 
-Open http://127.0.0.1:7790/ and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. Check the preview and downloaded text for T2, T1, T3 and T2 in order. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
+Open http://127.0.0.1:7790/ and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. On Toolpaths, choose Auto assign for each copy. With the default tool numbers, check the preview and downloaded text for T2, T1, T3 and T2 in order. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
+
+## Planning cuts
+
+Every feature starts on Skip. Pick a part, then select a feature in the drawing or list. Drill uses the matching .201-inch drill. Pocket clears the inside. Contour follows an inside edge or the outside profile. Depth is measured down from the top of the stock in your Setup units. Through uses the shared wasteboard penetration. Blind cuts stop above the wasteboard and omit tabs. Auto assign resets the selected part to through cuts for every feature.
+
+The gear opens Machine settings. Dashboard captains, coaches and mentors can save changes. Other members have read-only access. The hosted site stores one versioned settings record in the team Durable Object. Local simulation uses a separate SQLite database. Each generation reads the latest record. Regenerate existing programs after a settings change. The three tool types and diameters are fixed. Tool numbers, maximum contour pass depths, drill peck depth and wasteboard penetration are editable. The material preset can further limit each pass.
 
 ## Limits before machine use
 

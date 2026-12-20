@@ -1,0 +1,110 @@
+import io
+import json
+import re
+
+import ezdxf
+import pytest
+
+import machine_settings
+import onshape_budget
+from frc_cam_gui_app import app, limiter
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(onshape_budget, 'ROOT', tmp_path)
+    monkeypatch.setattr(onshape_budget, 'REMOTE', None)
+    limiter.reset()
+    c = app.test_client()
+    with c.session_transaction() as session:
+        session['app_verified'] = True
+    return c
+
+
+def coupon():
+    doc = ezdxf.new(units=1)
+    model = doc.modelspace()
+    for x, y, w, h in [(0, 0, 8, 4), (4, 1, 1, 2), (6, 1, 1, 2)]:
+        model.add_lwpolyline([(x, y), (x+w, y), (x+w, y+h), (x, y+h)], close=True)
+    for x, d in [(1, .201), (2, .201), (3, .5)]:
+        model.add_circle((x, 1), d / 2)
+    stream = io.StringIO()
+    doc.write(stream)
+    return io.BytesIO(stream.getvalue().encode()), 'plate.dxf'
+
+
+def submit(client, operations, rotation=0):
+    plan = dict.fromkeys(['h0', 'h1', 'h2', 'p1', 'p2', 'outer'], {'operation': 'skip'})
+    plan.update(operations)
+    part = dict(file_index=0, operations=plan, rotation=rotation)
+    return client.post('/process-job', data={'job': json.dumps(dict(parts=[part], tool_diameter=.25, thickness=.25)),
+                                             'file_0': coupon()})
+
+
+def lowest_z(code):
+    return min(float(z) for z in re.findall(r'^G[0123] .*?Z(-?[\d.]+)', code, re.M))
+
+
+def test_feature_ids_and_z(client):
+    geo = client.post('/part-outline', data={'file': coupon()}).json
+    assert {f['id'] for f in geo['features']} == {'h0', 'h1', 'h2', 'p1', 'p2', 'outer'}
+    res = submit(client, {'h0': dict(operation='drill', depth=.1),
+                          'p1': dict(operation='pocket', depth=.0625),
+                          'outer': dict(operation='contour', depth=.2)}, rotation=180)
+    assert res.status_code == 200, res.json
+    code = res.json['gcode']
+    assert re.findall(r'^M6 T(\d+)', code, re.M) == ['2', '3', '2']
+    pocket, rest = code.split('M6 T3')
+    drill, contour = rest.split('M6 T2')
+    assert 'G0 X7.0000 Y3.0000' in drill
+    assert 'G0 X6.0000' not in drill
+    assert lowest_z(drill) == .15
+    assert lowest_z(pocket) == .1875
+    assert lowest_z(contour) == .05
+    assert 'WITH TABS' not in contour
+    xs = [float(x) for x in re.findall(r'^G[123] X([\d.]+)', pocket, re.M)]
+    assert xs and min(xs) >= 3 and max(xs) <= 4
+
+
+@pytest.mark.parametrize('key,op', [('h2', 'contour'), ('h2', 'pocket'), ('p2', 'contour')])
+def test_blind_interior(client, key, op):
+    res = submit(client, {key: dict(operation=op, depth=.125)})
+    assert res.status_code == 200, res.json
+    assert lowest_z(res.json['gcode']) == .125
+    assert 'PERIMETER' not in res.json['gcode']
+
+
+@pytest.mark.parametrize('plan', [{}, {'h0': dict(operation='drill', depth=-.1)},
+                                  {'h0': dict(operation='drill', depth=.251)},
+                                  {'h2': dict(operation='drill')}, {'outer': dict(operation='pocket')},
+                                  {'unknown': dict(operation='skip')}])
+def test_reject_plan(client, plan):
+    assert submit(client, plan).status_code == 400
+
+
+def test_shared_settings(client):
+    record = client.get('/api/machine').json
+    values = record['values']
+    values.update(wasteboard=.004, drill_slot=7, drill_step=.02)
+    assert client.put('/api/machine', json=record).status_code == 200
+    assert client.put('/api/machine', json=record).status_code == 400
+    assert app.test_client().get('/api/machine').json['values'] == values
+    code = submit(client, {'h1': dict(operation='drill')}).json['gcode']
+    assert 'M6 T7' in code and 'M6 T3' not in code
+    assert 'G1 Z0.2300' in code and lowest_z(code) == -.004
+    for change in [dict(wasteboard=.5), dict(main_slot=7), dict(main_step=0), dict(detail_slot=1.1)]:
+        with pytest.raises(ValueError):
+            machine_settings.validate(dict(values, **change))
+
+
+def test_staff_only(client, monkeypatch):
+    monkeypatch.setenv('BAYWATCH_HOSTED', '1')
+    monkeypatch.setenv('FLASK_SECRET_KEY', 'test')
+    monkeypatch.setenv('CAM_ORIGIN_KEY', 'test')
+    headers = {'X-Cam-Account': '123', 'X-Cam-Key': 'test'}
+    assert client.put('/api/machine', headers=headers, json={}).status_code == 403
+    monkeypatch.setattr(onshape_budget, 'REMOTE', 'http://budget.internal')
+    monkeypatch.setattr(onshape_budget, 'remote', lambda *args: b'{"revision":0}')
+    assert not client.get('/api/machine', headers=headers).json['editable']
+    headers['X-Cam-Staff'] = '1'
+    assert client.get('/api/machine', headers=headers).json['editable']
