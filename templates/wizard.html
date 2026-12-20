@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='pages1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='inline1') }}">
 </head>
 <body data-source="{{ source }}">
-    <div id="wizard">
+    <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
         <header id="wiz-header">
             <div class="brand"><img src="/static/baywatch.webp" width="32" height="32" alt=""><span>Baywatch <b>CAM</b></span><small>7790</small></div>
             <div class="config-info">
@@ -97,7 +97,7 @@
             <section class="step" data-step="parts" hidden>
                 <h2>Parts</h2>
                 <div id="upload-source">
-                    <div id="dropzone" tabindex="0">
+                    <div id="dropzone" tabindex="0" role="button" aria-describedby="parts-errors">
                         <p>Drop a DXF here or click to browse</p>
                         <input type="file" id="f-dxf" accept=".dxf" hidden>
                     </div>
@@ -107,6 +107,7 @@
                     <p class="hint">Pick a planar face in the model — it imports automatically, then you can pick another.</p>
                 </div>
                 <p class="hint" id="parts-mode-note"></p>
+                <div id="parts-errors" class="errors" role="alert"></div>
                 <ul id="parts-list" aria-live="polite"></ul>
             </section>
 
@@ -126,7 +127,7 @@
                     <button type="button" class="btn small" id="btn-zoom-in" title="Zoom in">+</button>
                 </div>
                 <canvas id="layout-canvas" width="600" height="400"></canvas>
-                <div id="layout-errors" class="errors" aria-live="polite"></div>
+                <div id="layout-errors" class="errors" role="alert"></div>
             </section>
 
             <!-- ===== PREVIEW ===== -->
@@ -204,7 +205,8 @@
     </div>
     {% endif %}
 
-    <div id="connect-overlay" hidden>
+    {% if source == 'onshape' and not authenticated %}
+    <main id="connect-page">
         <div class="connect-card">
             <h2>Connect to Onshape</h2>
             {% if auth_failure_ref %}
@@ -216,11 +218,15 @@
             {% else %}
             <p>Baywatch CAM needs access to your Onshape document to read parts.</p>
             {% endif %}
-            <button type="button" id="btn-connect" class="btn primary">Connect to Onshape</button>
-            <p class="hint" id="connect-status"></p>
-            <p class="hint">Sign-in opens in a pop-up. If it doesn't work, allow pop-ups and disable ad/tracking blockers for onshape.com.</p>
+            {% if oauth_ready %}
+            <a class="btn primary" href="/onshape/auth" target="_top">Connect in this tab</a>
+            <p class="hint">Return to your document after signing in.</p>
+            {% else %}
+            <p>Onshape sign-in is not set up yet. <a href="/" target="_top">Upload a DXF instead</a>.</p>
+            {% endif %}
         </div>
-    </div>
+    </main>
+    {% endif %}
 
     <div id="debug-overlay" hidden>
         <strong>debug</strong>
@@ -266,6 +272,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='pages2') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='inline1') }}"></script>
 </body>
 </html>

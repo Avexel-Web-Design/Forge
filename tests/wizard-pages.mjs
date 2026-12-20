@@ -10,6 +10,14 @@ try {
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    page.on('dialog', async dialog => {
+      errors.push('Unexpected browser dialog: ' + dialog.message());
+      await dialog.dismiss();
+    });
+    page.on('popup', async popup => {
+      errors.push('Unexpected new window');
+      await popup.close();
+    });
     const check = async step => {
       assert.equal(new URL(page.url()).pathname, step === 'setup' ? '/' : '/' + step);
       assert.deepEqual(await page.locator('.step:visible').evaluateAll(nodes => nodes.map(n => n.dataset.step)), [step]);
@@ -21,8 +29,23 @@ try {
     await page.selectOption('#f-material', 'srpp');
     await page.click('#btn-next');
     await check('parts');
+    await page.click('#btn-next');
+    await check('parts');
+    assert.match(await page.innerText('#parts-errors'), /Upload at least one DXF/);
+    await page.click('#btn-back');
+    await page.click('#stepbar [data-step="preview"]');
+    await check('parts');
+    assert.ok(await page.isVisible('#parts-errors'));
+    await page.setInputFiles('#f-dxf', {name:'bad.txt', mimeType:'text/plain', buffer:Buffer.from('bad')});
+    assert.match(await page.innerText('#parts-errors'), /choose a .dxf/);
+    await page.route('**/part-outline', route => route.fulfill({
+      status:400, json:{error:'Malformed drawing'}
+    }), {times:1});
+    await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
+    await page.getByText('Could not read DXF: Malformed drawing').waitFor();
     await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
     await page.waitForSelector('#parts-list li');
+    assert.equal(await page.textContent('#parts-errors'), '');
     await page.click('#btn-next');
     await check('layout');
     await page.goBack();
@@ -47,11 +70,29 @@ try {
     await check('preview');
     await page.waitForSelector('#btn-do:enabled');
     assert.equal(await page.textContent('#preview-errors'), '');
+    const download = page.waitForEvent('download');
+    await page.click('#btn-do');
+    assert.match((await download).suggestedFilename(), /[.]nc$/);
+    await check('preview');
     await page.click('#btn-back');
     await check('layout');
     await page.click('#stepbar [data-step="setup"]');
     await check('setup');
     assert.equal(await page.inputValue('#f-material'), 'srpp');
+    await page.click('#btn-next');
+    await page.route('**/part-outline', route => route.fulfill({
+      json: {success: true, name: 'oversize', width: 60, height: 3,
+        outline: [[0,0],[60,0],[60,3],[0,3]]}
+    }), {times:1});
+    await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
+    await page.getByText('oversize', {exact:true}).waitFor();
+    await page.click('#btn-next');
+    await page.click('#btn-next');
+    await check('layout');
+    assert.match(await page.innerText('#layout-errors'), /exceed the machine/);
+    await page.goto('http://127.0.0.1:7790/onshape/element-panel');
+    assert.ok(await page.isVisible('#connect-page'));
+    assert.equal(await page.isVisible('#wizard'), false);
     assert.deepEqual(errors, []);
     console.log('Passed at width', width);
     await page.close();

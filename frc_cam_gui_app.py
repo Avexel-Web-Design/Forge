@@ -222,7 +222,7 @@ elif not app.secret_key:
 
 # Embedded Onshape panel runs in an iframe, a third-party context. For the session
 # cookie (and thus OAuth/login) to be sent there, it MUST be SameSite=None; Secure
-# (requires HTTPS). Without this, the OAuth popup sets the cookie first-party but the
+# (requires HTTPS). Without this, the OAuth page sets the cookie first-party but the
 # iframe's reload can't send it back, so the panel stays "not authenticated".
 #
 # EMBED_COOKIES explicitly forces on/off; otherwise auto-enable on deployed HTTPS
@@ -703,7 +703,7 @@ def _serve_onshape_panel():
 
     Does NOT hard-redirect to OAuth when unauthenticated (the iframe cannot frame
     Onshape's login). Instead it passes an `authenticated` flag and the wizard shows
-    a Connect button that runs OAuth in a popup. Sets framing + cookie headers so the
+    a same-tab link for OAuth. Sets framing + cookie headers so the
     iframe and its OAuth/session work inside Onshape."""
     # Pass the launch ids through RAW (do NOT clean placeholders here). These feed the
     # wizard's Onshape postMessage calls (applicationInit / requestSelection), and
@@ -735,6 +735,8 @@ def _serve_onshape_panel():
         + (f" auth_failure_ref={auth_failure_ref}" if auth_failure_ref else ""))
     resp = make_response(render_template('wizard.html', source='onshape',
                                          authenticated=authenticated, onshape_ctx=onshape_ctx,
+                                         oauth_ready=all(os.getenv(k) for k in (
+                                             'ONSHAPE_CLIENT_ID', 'ONSHAPE_CLIENT_SECRET', 'BASE_URL')),
                                          auth_failure_ref=auth_failure_ref,
                                          theme=theme, **context))
     # Allow embedding only within Onshape; allow the session cookie to ride in the iframe.
@@ -1589,13 +1591,6 @@ def onshape_auth():
         # Store state in session for verification
         session['onshape_oauth_state'] = state
 
-        # Popup mode (from the embedded panel): remember so the callback closes the
-        # popup and notifies the opener instead of navigating the whole window.
-        if request.args.get('popup'):
-            session['onshape_oauth_popup'] = True
-        else:
-            session.pop('onshape_oauth_popup', None)
-
         # Get authorization URL
         auth_url = client.get_authorization_url(state=state)
 
@@ -1656,35 +1651,10 @@ def onshape_oauth_callback():
         except Exception:
             pass
 
-        # Popup mode (embedded panel connect): close the popup; the panel detects the
-        # close and verifies auth.
-        if session.pop('onshape_oauth_popup', None):
-            return redirect('/onshape/auth-complete')
-
-        # Direct (non-popup) auth: back to the app.
         return redirect('/?onshape_connected=true')
         
     except Exception as e:
         return f"OAuth callback error: {str(e)}", 500
-
-
-@app.route('/onshape/auth-complete')
-def onshape_auth_complete():
-    """Tiny page shown in the OAuth popup after a successful connect: close the popup.
-    The embedded panel detects the close (popup.closed) and verifies auth."""
-    return """<!doctype html><html><head><meta charset="utf-8"><title>Connected</title></head>
-<body style="font-family:-apple-system,sans-serif;background:#0f1419;color:#e6edf3;text-align:center;padding:2rem">
-<p>Connected to Onshape. You can close this window.</p>
-<script>setTimeout(function () { window.close(); }, 300);</script></body></html>"""
-
-
-@app.route('/onshape/authed')
-def onshape_authed():
-    """Cheap session-only auth check (no Onshape API call) for the panel's connect
-    poll. The embedded iframe polls this after opening the OAuth popup and reloads
-    once tokens land in the session — avoids relying on window.opener/postMessage,
-    which cross-origin OAuth navigation often severs."""
-    return jsonify({'authenticated': _has_onshape_session()})
 
 
 @app.route('/onshape/export-face', methods=['POST'])

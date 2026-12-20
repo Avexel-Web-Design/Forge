@@ -233,7 +233,16 @@ fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px
   touch-action: none;
 }
 
-.errors { color: var(--danger); font-size: 13px; margin-top: 8px; white-space: pre-wrap; }
+.errors { color: var(--danger); font-size: 13px; margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.errors:empty { margin: 0; }
+#parts-errors:not(:empty), #layout-errors:not(:empty) {
+  border-inline-start: 3px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  color: var(--ink);
+  padding: 10px 12px;
+  border-radius: 4px;
+  scroll-margin: 12px;
+}
 /* Advisory, not a failure - amber rather than red, and it must not read as an error. */
 .notes { color: #d29922; font-size: 13px; margin-top: 8px; white-space: pre-wrap; }
 
@@ -354,7 +363,12 @@ fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px
 .playback-controls .speed select { width: auto; padding: 4px 6px; }
 .btn.small.playing { background: var(--ok); border-color: var(--ok); color: #08130b; }
 
-#connect-overlay, #verify-overlay {
+#wizard[hidden] { display: none; }
+#connect-page { padding: 20px; }
+#connect-page .connect-card { margin: 0 auto; }
+#connect-page a:not(.btn), .select-status a { color: var(--accent); }
+#connect-page .btn { display: inline-block; text-decoration: none; }
+#verify-overlay {
   position: fixed;
   inset: 0;
   background: rgba(15, 20, 25, 0.96);
@@ -366,7 +380,7 @@ fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px
 }
 /* The `display: flex` above overrides the HTML `hidden` attribute, so restore
    hidden behavior explicitly (higher specificity than the id rule). */
-#connect-overlay[hidden], #verify-overlay[hidden] { display: none; }
+#verify-overlay[hidden] { display: none; }
 .connect-card {
   max-width: 320px;
   text-align: center;
@@ -399,9 +413,9 @@ fieldset.field { border: 1px solid var(--line); border-radius: 8px; padding: 8px
 .brand, .step h2 { font-family: "Space Grotesk", sans-serif; }
 .brand { display: flex; align-items: center; gap: 10px; text-transform: uppercase; letter-spacing: .05em; }
 .brand img { object-fit: contain; }
-.brand b, .step [role="alert"] strong { color: var(--accent); }
+.brand b, .step p[role="alert"] strong { color: var(--accent); }
 .brand small { color: var(--muted); border-left: 1px solid var(--line); padding-left: 10px; }
-.step [role="alert"] { background: rgba(255,107,0,.1); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.step p[role="alert"] { background: rgba(255,107,0,.1); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
 .btn.primary { font-weight: 600; }
 input { accent-color: var(--accent); }
 @media (min-width: 900px) {

@@ -43,7 +43,7 @@ export async function gate(request, env, forward) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token || ""));
     const sid = "google:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     if (!token || !await member(env, sid)) {
-      return html('<p><a href="/login" target="_blank" rel="noopener">Sign in to Dashboard</a>, then return here and <a href="/cam-login">continue to CAM</a>.</p>', "frame-ancestors 'none'");
+      return html('<p><a href="/login">Sign in to Dashboard</a>, then return to cam.frc7790.com.</p>', "frame-ancestors 'none'");
     }
     const ticket = await seal(key, sid, "handoff", "60s");
     const nonce = crypto.randomUUID();
@@ -74,7 +74,7 @@ export async function gate(request, env, forward) {
   if (!actor) {
     if (["/", "/parts", "/layout", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
     if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
-      return html('<a href="' + dash + '/cam-login" target="_blank" rel="noopener">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
+      return html('<a href="' + dash + '/cam-login" target="_top">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
     }
     return deny();
   }

@@ -417,15 +417,23 @@
     dbg('step', name);
   }
 
+  function showStepError(step, message) {
+    var error = $('#' + step + '-errors');
+    error.textContent = message;
+    if (message && state.step === step) error.scrollIntoView({ block: 'nearest' });
+  }
+
   function canLeave(name) {
     if (name === 'parts' && state.parts.length === 0) {
-      alert('Add at least one part before continuing.');
+      showStepError('parts', state.source === 'upload'
+        ? 'Upload at least one DXF before continuing.'
+        : 'Select a part face in Onshape before continuing.');
       return false;
     }
     if (name === 'layout') {
       var v = validateLayout();
       if (v.msgs.length) {
-        alert('Fix the layout first:\n' + v.msgs.join('\n'));
+        showStepError('layout', v.msgs.join('\n'));
         return false;
       }
     }
@@ -439,7 +447,12 @@
     var target = order.indexOf(name), cur = order.indexOf(state.step);
     if (target < 0 || target === cur) return;
     if (target > cur) {
-      for (var i = cur; i < target; i++) { if (!canLeave(order[i])) return; }
+      for (var i = cur; i < target; i++) {
+        if (!canLeave(order[i])) {
+          if (i !== cur) gotoStep(order[i], fromHistory);
+          return;
+        }
+      }
     }
     gotoStep(name, fromHistory);
   }
@@ -587,11 +600,11 @@
 
   function addPartFromOutline(data, file) {
     if (state.mode === '2.5d' && state.parts.length >= 1) {
-      alert('2.5D mode allows only one part. Remove the current part first, or switch to 2D mode.');
+      showStepError('parts', '2.5D mode allows only one part. Remove the current part first, or switch to 2D mode.');
       return;
     }
     if (state.mode === 'tubing' && state.parts.length >= 2) {
-      alert('Tubing allows at most two faces (one per side). Remove a face first.');
+      showStepError('parts', 'Tubing allows at most two faces (one per side). Remove a face first.');
       return;
     }
     // Adopt the CAD-discovered stock thickness when the server found one.
@@ -619,6 +632,7 @@
     state.parts.forEach(function (q) { startX = Math.max(startX, footprint(q).maxX + state.tool_diameter); });
     p.cx = startX + s.w / 2;
     p.cy = s.h / 2;
+    showStepError('parts', '');
     state.parts.push(p);
     renderParts();
     dbg('part-added', { name: p.name, w: p.width, h: p.height });
@@ -632,18 +646,19 @@
   }
 
   function uploadDxf(file) {
-    if (!file || !/\.dxf$/i.test(file.name)) { alert('Please choose a .dxf file.'); return; }
+    if (!file || !/\.dxf$/i.test(file.name)) { showStepError('parts', 'Please choose a .dxf file.'); return; }
+    showStepError('parts', '');
     var fd = new FormData();
     fd.append('file', file);
     dbg('part-outline:req', file.name);
     fetch('/part-outline', { method: 'POST', body: fd })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
-        if (!res.ok || !res.j.success) { dbg('part-outline:err', res.j.error); alert('Could not read DXF: ' + (res.j.error || 'unknown error')); return; }
+        if (!res.ok || !res.j.success) { dbg('part-outline:err', res.j.error); showStepError('parts', 'Could not read DXF: ' + (res.j.error || 'unknown error')); return; }
         dbg('part-outline:ok', { name: res.j.name, w: res.j.width, h: res.j.height });
         addPartFromOutline(res.j, file);
       })
-      .catch(function (e) { dbg('part-outline:fail', String(e)); alert('Upload failed: ' + e); });
+      .catch(function (e) { dbg('part-outline:fail', String(e)); showStepError('parts', 'Upload failed: ' + e); });
   }
 
   function bindParts() {
@@ -660,34 +675,13 @@
       window.PenguinCAM.onSelectionBusy = function (busy) {
         setSel(busy ? 'Importing face, please wait…' : 'Select a face in Onshape…');
       };
-      window.PenguinCAM.onAuthExpired = function (authUrl, msg) {
-        // Onshape credentials died mid-session (expired, or retired because the user
-        // re-authorized elsewhere). Offer the same popup reconnect the Connect button
-        // uses, rather than leaving a dead-end error in the status label.
-        dbg('onshape:auth-expired', msg);
-        var el = $('#select-status');
-        if (!el) return;
-        el.textContent = String(msg || 'Onshape session expired') + ' ';
+      window.PenguinCAM.onAuthExpired = function (_, msg) {
+        setSel((msg || 'Your Onshape session expired.') + ' ');
         var link = document.createElement('a');
-        link.href = '#';
-        link.textContent = 'Reconnect Onshape';
-        link.addEventListener('click', function (e) {
-          e.preventDefault();
-          var popup = window.open(authUrl + '?popup=1', 'penguincam_oauth', 'width=520,height=720');
-          if (!popup) {
-            setSel('Pop-up blocked - allow pop-ups, then click Reconnect Onshape again.');
-            return;
-          }
-          setSel('Complete sign-in in the popup window...');
-          var iv = setInterval(function () {
-            if (popup.closed) {
-              clearInterval(iv);
-              setSel('Select a face in Onshape...');
-            }
-          }, 500);
-          setTimeout(function () { clearInterval(iv); }, 180000);
-        });
-        el.appendChild(link);
+        link.href = '/onshape/auth';
+        link.target = '_top';
+        link.textContent = 'Reconnect Onshape in this tab';
+        $('#select-status').appendChild(link);
       };
       window.PenguinCAM.onSelectionError = function (msg) {
         dbg('onshape:error', msg);
@@ -1503,10 +1497,12 @@
   }
 
   function doDownload(token) {
-    // Open in a new top-level tab rather than an in-frame anchor: a sandboxed Onshape
-    // iframe can block in-frame downloads, but the response forces attachment so the
-    // new tab downloads and closes. (Relies on popups, which OAuth already uses.)
-    window.open('/download/' + token, '_blank');
+    var link = document.createElement('a');
+    link.href = '/download/' + encodeURIComponent(token);
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
     $('#gen-status').textContent = 'Download started.';
   }
 
@@ -1519,13 +1515,8 @@
       .then(function (st) {
         if (!st.enabled) { errs.textContent = 'Google Drive is not configured for your team.'; status.textContent = ''; return; }
         if (!st.authenticated) {
-          status.textContent = 'Complete Google sign-in in the popup…';
-          var popup = window.open('/auth/login', 'penguincam_gauth', 'width=600,height=700');
-          if (!popup) { errs.textContent = 'Popup blocked — allow popups, then try again.'; status.textContent = ''; return; }
-          var iv = setInterval(function () {
-            if (popup.closed) { clearInterval(iv); driveUpload(token); }
-          }, 500);
-          setTimeout(function () { clearInterval(iv); }, 180000);
+          status.textContent = '';
+          errs.textContent = 'Google Drive is disconnected. Download the program instead.';
           return;
         }
         driveUpload(token);
@@ -1593,46 +1584,8 @@
     if (bar) { bar.addEventListener('click', pillActivate); bar.addEventListener('keydown', pillActivate); }
   }
 
-  function bindConnect() {
-    var btn = $('#btn-connect');
-    if (!btn) return;
-    var watching = false;
-    function setStatus(msg) { $('#connect-status').textContent = msg; }
-    // Most common cause of a failed connect in the iframe/OAuth-popup flow: a pop-up
-    // blocker stops the popup, or tracking/cookie prevention blocks the iframe from
-    // seeing the session after sign-in. Append this to the failure messages.
-    var BLOCKER_HINT = ' If it keeps failing, allow pop-ups and disable ad/tracking blockers for onshape.com and popcornpenguins.com, then retry.';
-
-    // Confirm the iframe's own session is authenticated, then reload once to re-render
-    // with the now-authenticated server context (config banner, material/tool options).
-    function verifyAndEnter() {
-      fetch('/onshape/authed', { credentials: 'same-origin' })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          dbg('authed-check', j);
-          if (j && j.authenticated) location.reload();
-          else { watching = false; setStatus('Sign-in did not complete.' + BLOCKER_HINT); }
-        })
-        .catch(function (e) { watching = false; dbg('authed-check:err', String(e)); setStatus('Could not verify sign-in.' + BLOCKER_HINT); });
-    }
-
-    btn.addEventListener('click', function () {
-      if (watching) return;
-      var popup = window.open('/onshape/auth?popup=1', 'penguincam_oauth', 'width=520,height=720');
-      if (!popup) { setStatus('Pop-up blocked — allow pop-ups for onshape.com and popcornpenguins.com, then click Connect.'); return; }
-      watching = true;
-      setStatus('Complete sign-in in the popup window…');
-      // Watch the popup close locally (no server polling); cross-origin OAuth navigation
-      // severs window.opener, so a postMessage from the popup isn't reliable. When it
-      // closes, verify auth once. A safety cap stops the watcher if the popup lingers.
-      var iv = setInterval(function () {
-        if (popup.closed) { clearInterval(iv); setStatus('Finishing sign-in…'); verifyAndEnter(); }
-      }, 500);
-      setTimeout(function () { clearInterval(iv); }, 180000);
-    });
-  }
-
   function init() {
+    if (state.source === 'onshape' && !CFG.authenticated) return;
     if (DEBUG) { $('#debug-overlay').hidden = false; }
     window.PenguinCAM.debug = dbg; // let the Onshape adapter log into the debug overlay
     // Expose the live mode so the Onshape panel adapter can request a 2.5D
@@ -1643,7 +1596,6 @@
     bindLayout();
     bindNav();
     bindFinalAction();
-    bindConnect();
     // Best-effort live theme sync: apply if Onshape posts a theme update while open.
     // (The load-time theme is already set server-side from the ?theme= URL param.)
     window.addEventListener('message', function (e) {
@@ -1663,9 +1615,6 @@
     }
     gotoStep('setup', true);
     dbg('init', { source: state.source, authed: CFG.authenticated, theme: CFG.theme });
-    if (state.source === 'onshape' && !CFG.authenticated) {
-      $('#connect-overlay').hidden = false;
-    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
