@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
-    <title>Baywatch CAM · 7790</title>
+    <title>Forge · 7790</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='folderdelete2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
 </head>
@@ -301,7 +301,7 @@
             <p>Your Onshape sign-in has expired. Connect again to continue.</p>
             <p class="hint">If this keeps happening, tell a mentor and include this code: <strong>{{ auth_failure_ref }}</strong></p>
             {% else %}
-            <p>Baywatch CAM needs access to your Onshape document to read parts.</p>
+            <p>Forge needs access to your Onshape document to read parts.</p>
             {% endif %}
             {% if oauth_ready %}
             <a class="btn primary" href="/onshape/auth" target="_top">Connect in this tab</a>
@@ -358,6 +358,6 @@
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
     {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='folderdelete2') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='cnc1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='forge1') }}"></script>
 </body>
 </html>

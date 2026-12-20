@@ -1,4 +1,4 @@
-> **Team 7790** — [Open Baywatch CAM](https://cam.frc7790.com) · [Setup and safety notes](BAYWATCH.md). The original PenguinCAM documentation follows.
+> **Team 7790** — [Open Forge](https://forge.frc7790.com) · [Setup and safety notes](BAYWATCH.md). The original PenguinCAM documentation follows.
 
 # PenguinCAM
 

@@ -10,7 +10,7 @@ It has no machine connection.
    `%LOCALAPPDATA%\Baywatch Receiver`. Run `BaywatchReceiver.exe` once.
    Look for a blue target in the tray, including the hidden icons area.
    Start at sign-in is enabled on first launch. Toggle it in the tray menu.
-2. On the laptop, sign in to https://cam.frc7790.com as a captain, mentor
+2. On the laptop, sign in to https://forge.frc7790.com as a captain, mentor
    or coach. Open a saved project in Preview. Expand **AltMill → Delivery
    history**, select **Pair receiver** and copy just the code.
 3. Within five minutes click the tray icon and select **Pair from clipboard**.

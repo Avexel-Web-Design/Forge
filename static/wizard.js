@@ -332,7 +332,7 @@
     var heading = $('.step:not([hidden]) h2');
     if (state.source === 'upload') {
       if (!fromHistory) history.pushState({ step: name, fromJob: true }, '', pageUrl(name));
-      document.title = heading.textContent + ' · Baywatch CAM';
+      document.title = heading.textContent + ' · Forge';
       $('#wizard').dataset.page = name;
     }
     heading.closest('.step').scrollTop = 0;

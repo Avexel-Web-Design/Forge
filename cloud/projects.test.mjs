@@ -4,7 +4,7 @@ import {testStore} from '../tests/project-store.mjs';
 
 test('shared revisions, file reuse, conflict detection, restore and delete permissions',async () => {
   const store = testStore();
-  const send = (suffix,actor='1',method='GET',body,staff='0') => store(new Request('https://cam.frc7790.com/api/projects'+suffix,{
+  const send = (suffix,actor='1',method='GET',body,staff='0') => store(new Request('https://forge.frc7790.com/api/projects'+suffix,{
     method,body,headers:{'X-Cam-Account':actor,'X-Cam-Staff':staff}
   }));
   const bytes = new Uint8Array(600001).fill(122);
@@ -38,7 +38,7 @@ test('shared revisions, file reuse, conflict detection, restore and delete permi
 
 test('deleting a folder can also delete its projects, within delete permissions',async () => {
   const store = testStore();
-  const send = (suffix,actor='1',method='GET',body,staff='0') => store(new Request('https://cam.frc7790.com/api/projects'+suffix,{
+  const send = (suffix,actor='1',method='GET',body,staff='0') => store(new Request('https://forge.frc7790.com/api/projects'+suffix,{
     method,body,headers:{'X-Cam-Account':actor,'X-Cam-Staff':staff}
   }));
   const form = data => {

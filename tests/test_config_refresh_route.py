@@ -9,7 +9,7 @@ def test_server_profile_in_both_modes():
     with patch('onshape_integration.OnshapeClient._make_api_request') as call:
         for path in ('/?project=test', '/onshape/element-panel'):
             html = client.get(path).get_data(as_text=True)
-            assert 'Baywatch CAM' in html and '49.0' in html
+            assert 'Forge' in html and '49.0' in html
             assert '/config/refresh' not in html
             assert '6061 Aluminum' in html and 'SRPP' in html
         assert client.get('/config/refresh').status_code == 403

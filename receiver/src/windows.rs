@@ -15,7 +15,7 @@ use ureq::{
 
 const APP: &str = "com.frc7790.BaywatchReceiver";
 const TITLE: &str = "Baywatch Receiver";
-const ENDPOINT: &str = "https://cam.frc7790.com/api/cnc/device";
+const ENDPOINT: &str = "https://forge.frc7790.com/api/cnc/device";
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 pub fn notify(id: &str, text: &str) {
@@ -149,7 +149,7 @@ pub fn run() -> Result<()> {
     if key.is_empty() {
         notify(
             "pair",
-            "Copy the code from Baywatch CAM and choose Pair from clipboard in the tray menu.",
+            "Copy the code from Forge and choose Pair from clipboard in the tray menu.",
         )
     }
     let mut ack = String::new();
@@ -183,7 +183,7 @@ pub fn run() -> Result<()> {
                 Ok(secret) => {
                     key = secret;
                     ack.clear();
-                    notify("pair", "Paired with Baywatch CAM.")
+                    notify("pair", "Paired with Forge.")
                 }
                 Err(e) => notify("pair", &format!("Pairing failed: {e}")),
             },

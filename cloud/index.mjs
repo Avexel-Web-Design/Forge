@@ -1,7 +1,7 @@
 import { enqueue } from './cnc.mjs';
 import { projectStore } from './projects.mjs';
 import { Container, getContainer } from "@cloudflare/containers";
-import { gate } from "./access.mjs";
+import { gate, forge, legacy } from "./access.mjs";
 
 export class Cam extends Container {
   defaultPort = 8080;
@@ -21,7 +21,8 @@ export default {
     const url = new URL(request.url);
     const store = req => env.PROJECTS.getByName("team-7790").fetch(req);
     const origin = req => getContainer(env.CAM, "team-7790").fetch(req);
-    if (url.origin === 'https://cam.frc7790.com' && url.pathname === '/api/cnc/device')
+    // Existing paired receivers still poll the original endpoint.
+    if ([forge, legacy].includes(url.origin) && url.pathname === '/api/cnc/device')
       return store(request);
     return gate(request, env, req => {
       if (url.pathname === '/api/cnc/send') return enqueue(req,origin,store);

@@ -1,7 +1,8 @@
 import { EncryptJWT, jwtDecrypt } from "jose";
 
 const dash = "https://dash.frc7790.com";
-const cam = "https://cam.frc7790.com";
+export const forge = "https://forge.frc7790.com";
+export const legacy = "https://cam.frc7790.com";
 const cookieName = "__Host-baywatch";
 const cookie = (req, name) => req.headers.get("cookie")?.split(/;\s*/).find(c => c.startsWith(name + "="))?.slice(name.length + 1);
 const deny = () => new Response("Sign in through the team dashboard.", { status: 403 });
@@ -35,27 +36,35 @@ async function open(key, value, audience) {
 
 export async function gate(request, env, forward) {
   const url = new URL(request.url);
+  if (url.origin === legacy) {
+    if (!["GET","HEAD"].includes(request.method)) return deny();
+    url.hostname = new URL(forge).hostname;
+    return Response.redirect(url, 308);
+  }
+  // Only forward a project identifier through login, never an arbitrary return URL.
+  const project = url.searchParams.get("project");
+  const suffix = /^[a-f0-9-]{36}$/i.test(project || "") ? "?project=" + project : "";
   if (!env.CAM_LOGIN_KEY || env.CAM_LOGIN_KEY.length < 32) return deny();
   const key = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.CAM_LOGIN_KEY)));
   if (url.origin === dash) {
-    if (url.pathname !== "/cam-login" || request.method !== "GET" || cookie(request, "learnfrc_kiosk")) return deny();
+    if (url.pathname !== "/forge-login" || request.method !== "GET" || cookie(request, "learnfrc_kiosk")) return deny();
     const token = cookie(request, "learnfrc_google_session");
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token || ""));
     const sid = "google:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     if (!token || !await member(env, sid)) {
-      return html('<p><a href="/login">Sign in to Dashboard</a>, then return to cam.frc7790.com.</p>', "frame-ancestors 'none'");
+      return html(`<p><a href="/login" target="_blank" rel="noopener">Sign in to Dashboard</a>, then <a href="${forge}/${suffix}">continue to Forge</a>.</p>`, "frame-ancestors 'none'");
     }
     const ticket = await seal(key, sid, "handoff", "60s");
     const nonce = crypto.randomUUID();
-    return html(`<!doctype html><title>Signing in to Baywatch CAM</title>
-      <form method="post" action="${cam}/session/dashboard">
+    return html(`<!doctype html><title>Signing in to Forge</title>
+      <form method="post" action="${forge}/session/dashboard${suffix}">
         <input type="hidden" name="ticket" value="${ticket}">
-        <noscript><button>Continue to CAM</button></noscript>
+        <noscript><button>Continue to Forge</button></noscript>
       </form>
       <script nonce="${nonce}">document.forms[0].submit()</script>`,
-      `frame-ancestors 'none'; form-action ${cam}; script-src 'nonce-${nonce}'`);
+      `frame-ancestors 'none'; form-action ${forge}; script-src 'nonce-${nonce}'`);
   }
-  if (url.origin !== cam) return deny();
+  if (url.origin !== forge) return deny();
   if (/^\/app(?:\/(?:parts|layout|preview)?)?$/.test(url.pathname)) {
     url.pathname = url.pathname.slice(4) || "/";
     return Response.redirect(url, 308);
@@ -64,17 +73,17 @@ export async function gate(request, env, forward) {
     if (request.method !== "POST" || request.headers.get("origin") !== dash) return deny();
     const sid = await open(key, (await request.formData()).get("ticket"), "handoff");
     if (!sid || !await member(env, sid)) return deny();
-    const value = await seal(key, sid, cam, "8h");
-    return new Response(null, {status: 303, headers: {Location: cam + "/", "Cache-Control": "no-store",
+    const value = await seal(key, sid, forge, "8h");
+    return new Response(null, {status: 303, headers: {Location: forge + "/" + suffix, "Cache-Control": "no-store",
       "Set-Cookie": cookieName + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=28800"}});
   }
-  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== cam) return deny();
-  const sid = await open(key, cookie(request, cookieName), cam);
+  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== forge) return deny();
+  const sid = await open(key, cookie(request, cookieName), forge);
   const actor = sid && await member(env, sid);
   if (!actor) {
-    if (["/", "/parts", "/layout", "/toolpaths", "/settings", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
+    if (["/", "/parts", "/layout", "/toolpaths", "/settings", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/forge-login" + suffix, 302);
     if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
-      return html('<a href="' + dash + '/cam-login" target="_top">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
+      return html('<a href="' + dash + '/forge-login" target="_top">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
     }
     return deny();
   }

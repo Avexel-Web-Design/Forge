@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gate } from "./access.mjs";
 
 const dash = "https://dash.frc7790.com";
-const cam = "https://cam.frc7790.com";
+const cam = "https://forge.frc7790.com";
 const env = { CAM_LOGIN_KEY: "x".repeat(32), CAM_ORIGIN_KEY: "test",
   DASHBOARD: { prepare(sql) {
     assert.match(sql, /a.status='approved'/);
@@ -19,16 +19,16 @@ test("guest requests cannot use DXF, downloads, or panel data", async () => {
     assert.equal((await gate(new Request(cam+path), env, block)).status, 403);
   }
   for (const path of ["/", "/parts", "/layout", "/preview"]) {
-    assert.equal((await gate(new Request(cam+path), env, block)).headers.get("Location"), dash+"/cam-login");
+    assert.equal((await gate(new Request(cam+path), env, block)).headers.get("Location"), dash+"/forge-login");
   }
-  const kiosk = new Request(dash+"/cam-login",{headers:{cookie:"learnfrc_kiosk=1; learnfrc_google_session=token"}});
+  const kiosk = new Request(dash+"/forge-login",{headers:{cookie:"learnfrc_kiosk=1; learnfrc_google_session=token"}});
   assert.equal((await gate(kiosk,env,block)).status,403);
 });
 test("approved dashboard session, handoff origin and revocation", async () => {
-  const first = await gate(new Request(dash+"/cam-login", {headers:{cookie:"learnfrc_google_session=fixture"}}),env,block);
+  const first = await gate(new Request(dash+"/forge-login", {headers:{cookie:"learnfrc_google_session=fixture"}}),env,block);
   const page = await first.text();
-  assert.doesNotMatch(page, /Open Baywatch CAM/);
-  assert.match(page, /<form method="post" action="https:\/\/cam\.frc7790\.com\/session\/dashboard">/);
+  assert.doesNotMatch(page, /Open Forge/);
+  assert.match(page, /<form method="post" action="https:\/\/forge\.frc7790\.com\/session\/dashboard">/);
   const nonce = page.match(/<script nonce="([^"]+)">document\.forms\[0\]\.submit\(\)<\/script>/)[1];
   assert.ok(first.headers.get("Content-Security-Policy").includes("script-src 'nonce-" + nonce + "'"));
   const ticket = page.match(/value="([^"]+)"/)[1];
@@ -62,4 +62,26 @@ test("legacy bookmarks redirect to clean URLs with query strings intact", async 
     assert.equal(res.status, 308);
     assert.equal(res.headers.get("location"), cam + (path || "/") + "?debug=1");
   }
+});
+
+test("old project links survive the move to Forge and Dashboard handoff", async () => {
+  const suffix = "?project=" + crypto.randomUUID();
+  const old = "https://cam.frc7790.com";
+  const moved = await gate(new Request(old + "/" + suffix), env, block);
+  assert.equal(moved.status, 308);
+  assert.equal(moved.headers.get("location"), cam + "/" + suffix);
+  const guest = await gate(new Request(moved.headers.get("location")),env,block);
+  assert.equal(guest.headers.get("location"), dash + "/forge-login" + suffix);
+  const handoff = await gate(new Request(guest.headers.get("location"), {
+    headers:{cookie:"learnfrc_google_session=fixture"}
+  }),env,block);
+  const page = await handoff.text();
+  const action = page.match(/action="([^"]+)"/)[1];
+  assert.equal(action, cam + "/session/dashboard" + suffix);
+  const ticket = page.match(/value="([^"]+)"/)[1];
+  const login = await gate(new Request(action, {
+    method:"POST",headers:{origin:dash},body:new URLSearchParams({ticket})
+  }),env,block);
+  assert.equal(login.headers.get("location"),cam + "/" + suffix);
+  assert.equal((await gate(new Request(old+"/api/projects",{method:"POST"}),env,block)).status,403);
 });

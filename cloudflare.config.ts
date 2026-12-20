@@ -15,8 +15,8 @@ export default defineConfig({
     compatibilityDate: "2026-12-01",
     workersDev: false,
     previewUrls: false,
-    domains: ["cam.frc7790.com"],
-    triggers: [triggers.fetch({ pattern: "dash.frc7790.com/cam-login", zone: "frc7790.com" })],
+    domains: ["forge.frc7790.com", "cam.frc7790.com"],
+    triggers: [triggers.fetch({ pattern: "dash.frc7790.com/forge-login", zone: "frc7790.com" })],
     env: {
       DASHBOARD: bindings.d1({
         name: "learn-frc-7790",

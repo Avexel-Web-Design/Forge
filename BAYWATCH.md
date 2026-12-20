@@ -1,4 +1,4 @@
-# Baywatch CAM · FRC 7790
+# Forge · FRC 7790
 
 Local simulation build based on MIT-licensed PenguinCAM 6b296a5. Keep the original license. The upstream README describes the public service. Use these instructions for the fork.
 
@@ -61,18 +61,18 @@ The server loads baywatch.yaml at startup. Slotting depth is absolute inches per
 
 ## Cloudflare website
 
-Open https://cam.frc7790.com and sign in through Dashboard. Return to cam.frc7790.com after signing in. Keep the development server on loopback. The Worker handles only the exact /cam-login route on dash.frc7790.com and the CAM hostname. It uses the LearnFRC account and D1 binding from the dashboard project. Avoid the older database with the same name in Avexel.
+Open https://forge.frc7790.com and sign in through Dashboard. Return to forge.frc7790.com after signing in. Keep the development server on loopback. The Worker handles the exact /forge-login route on dash.frc7790.com and both site hostnames. Old cam.frc7790.com links redirect to Forge. Existing Windows receivers can still poll the old device endpoint. Keep the baywatch-cam Worker and storage bindings so existing team data stays available. It uses the LearnFRC account and D1 binding from the dashboard project. Avoid the older database with the same name in Avexel.
 
-The login page checks the existing Dashboard cookie, rejects kiosk sessions and hands off an encrypted 60-second ticket by form POST. CAM gets an eight-hour cookie. Membership and Dashboard session expiry are checked on every request. Only approved members can reach the Python container. Opening the Onshape panel may require first opening CAM in the current tab. Browsers blocking third-party cookies can prevent panel sign-in.
+The login page checks the existing Dashboard cookie, rejects kiosk sessions and hands off an encrypted 60-second ticket by form POST. Forge gets an eight-hour cookie. Membership and Dashboard session expiry are checked on every request. Only approved members can reach the Python container. Opening the Onshape panel may require first opening Forge in the current tab. Browsers blocking third-party cookies can prevent panel sign-in.
 
 Run `npm ci` and `npm test`. Verify the account, Workers plan, Containers availability and both routes before publishing. Provision independent random Worker secrets CAM_LOGIN_KEY, CAM_ORIGIN_KEY and FLASK_SECRET_KEY (each at least 32 random bytes encoded as hex). Use the Cloudflare dashboard or pass a protected JSON file outside the project to `cf deploy --secrets-file`. Run `cf auth whoami` and verify frc@harborps.org. The Worker is connected to the repository for deployment. Confirm guest denial, approved sign-in, a DXF download and logout before inviting students. The Python origin must stay private. A container restart invalidates temporary download links.
 
 ## Onshape registration
 
-Register **Baywatch CAM** as a private classroom app. Configure read-only document and identity permissions, then assign it to the team. Use an Element Right Panel extension for Part Studios.
+Register **Forge** as a private classroom app. Configure read-only document and identity permissions, then assign it to the team. Use an Element Right Panel extension for Part Studios.
 
-- OAuth redirect: `https://cam.frc7790.com/onshape/oauth/callback`
-- Panel URL: `https://cam.frc7790.com/onshape/element-panel?documentId={$documentId}&workspaceId={$workspaceId}&elementId={$elementId}&versionId={$versionId}&microversionId={$microversionId}`
+- OAuth redirect: `https://forge.frc7790.com/onshape/oauth/callback`
+- Panel URL: `https://forge.frc7790.com/onshape/element-panel?documentId={$documentId}&workspaceId={$workspaceId}&elementId={$elementId}&versionId={$versionId}&microversionId={$microversionId}`
 
 Set ONSHAPE_CLIENT_ID and ONSHAPE_CLIENT_SECRET as Worker secrets and restart the container. Never put credentials in Git. The dashboard controls website access. Onshape authorization is separate and needed only to import a face.
 

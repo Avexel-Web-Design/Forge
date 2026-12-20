@@ -5,7 +5,7 @@ import { enqueue } from './cnc.mjs';
 
 test('AltMill pairing, checked download, folder snapshot, retries, acknowledgement and revocation', async () => {
   const store = testStore();
-  const base = 'https://cam.frc7790.com/api/';
+  const base = 'https://forge.frc7790.com/api/';
   const member = { 'X-Cam-Account': '2' };
   const staff = { ...member, 'X-Cam-Staff': '1' };
   const post = (path, headers = staff, body) =>

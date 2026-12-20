@@ -2,10 +2,10 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Baywatch CAM · FRC Team 7790
+## Forge · FRC Team 7790
 
 Read [AGENTS.md](AGENTS.md) and [BAYWATCH.md](BAYWATCH.md) first.
-The live app is https://cam.frc7790.com. The remaining guidance was inherited
+The live app is https://forge.frc7790.com. The remaining guidance was inherited
 from PenguinCAM and may describe upstream behavior. Follow Baywatch's docs
 and current implementation where they differ.
 
