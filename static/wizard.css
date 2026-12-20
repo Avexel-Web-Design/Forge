@@ -712,7 +712,10 @@ input { accent-color: var(--accent); }
 }
 #delete-folder[hidden] { display: block; visibility: hidden; }
 #delete-folder svg { display: block; margin: auto; }
-#delete-folder:is(:hover,:focus-visible), #confirm-folder-delete { color: var(--danger); background: var(--panel-2); }
+#delete-folder:is(:hover,:focus-visible) { color: var(--danger); }
+#delete-folder:is(:hover,:focus-visible) svg { fill: currentColor; }
+#delete-folder:is(:hover,:focus-visible) .trash-slots { stroke: var(--bg); }
+#confirm-folder-delete { color: var(--danger); background: var(--panel-2); }
 #folder-confirm:not([hidden]) {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   padding: 12px; background: var(--panel); border-radius: 10px; margin-bottom: 16px;
