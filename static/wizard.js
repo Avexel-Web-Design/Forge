@@ -34,6 +34,7 @@
     squareEnd: false,
     cutToLength: false,
     origin: {x: 0, y: 0},
+    originAnchor: null,
     stock: {custom: false, width: null, height: null},
     machine: { width: CFG.bed.width || 24, height: CFG.bed.height || 24, name: CFG.machineName || 'Machine' },
     parts: [],            // {id,name,width,height,outline,holes,inner,file,cx,cy,rotation,flipped}
@@ -642,6 +643,8 @@
   }
 
   function removePart(id) {
+    // Keep the last work coordinates if the referenced geometry is removed.
+    if (state.originAnchor?.partId === id) state.originAnchor = null;
     state.parts = state.parts.filter(function (p) { return p.id !== id; });
     state.selectedIds = state.selectedIds.filter(function (sid) { return sid !== id; });
     renderParts();
@@ -794,6 +797,7 @@
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
     var v = validateLayout();
+    resolveOrigin(v.bbox);
     syncLayoutFields(v.bbox);
     $('#layout-errors').textContent = v.msgs.join('\n');
     // Theme-aware colors (read the CSS variables so the canvas matches light/dark).
@@ -865,7 +869,23 @@
       ctx.restore();
     }
 
-    // Work zero is independent of the stock-relative part positions.
+    const drag = canvasState.action;
+    if (drag?.type === 'drag' && (drag.centerX || drag.centerY)) {
+      const [left, bottom] = worldToCanvas(bb.minX, bb.minY);
+      const [right, top] = worldToCanvas(bb.maxX, bb.maxY);
+      const midX = (left + right) / 2, midY = (bottom + top) / 2;
+      ctx.save();
+      ctx.strokeStyle = col.accent;
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (drag.centerX) { ctx.moveTo(midX, top - 10); ctx.lineTo(midX, bottom + 10); }
+      if (drag.centerY) { ctx.moveTo(left - 10, midY); ctx.lineTo(right + 10, midY); }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Work zero follows its anchor without changing stock-relative part positions.
     if (bb) {
       var o = worldToCanvas(bb.minX + state.origin.x, bb.minY + state.origin.y);
       ctx.save();
@@ -992,6 +1012,7 @@
       drawLayout();
     };
     $('#origin-reset').onclick = () => {
+      state.originAnchor = null;
       state.origin = {x: 0, y: 0};
       candidate = null;
       for (const input of $all('#origin-fields input')) input.classList.remove('invalid');
@@ -1025,6 +1046,7 @@
             fixSheet();
             state.stock[axis] = value;
           } else if (mode === 'origin') {
+            state.originAnchor = null;
             state.origin[axis] = value;
           } else {
             const fitted = !state.stock.custom;
@@ -1048,6 +1070,31 @@
     }
   }
 
+  // Resolve against the transformed geometry, including the bounding-box
+  // normalization that changes when an asymmetric part is rotated.
+  function resolveOrigin(bb) {
+    const anchor = state.originAnchor;
+    if (!anchor || !bb) return;
+    const part = state.parts.find(p => p.id === anchor.partId);
+    if (!part) return;
+    const {x, y, shape} = placement(part);
+    let point;
+    if (anchor.kind === 'hole') {
+      const h = shape.holes[anchor.index];
+      point = [h.cx, h.cy];
+    } else if (anchor.kind === 'center') {
+      point = [shape.w / 2, shape.h / 2];
+    } else {
+      const ring = anchor.ring === 0 ? shape.pts : shape.inner[anchor.ring - 1];
+      point = ring[anchor.index];
+      if (anchor.kind === 'edge') {
+        const next = ring[(anchor.index + 1) % ring.length];
+        point = [(point[0] + next[0]) / 2, (point[1] + next[1]) / 2];
+      }
+    }
+    state.origin = {x: x + point[0] - bb.minX, y: y + point[1] - bb.minY};
+  }
+
   // Distances are measured in canvas pixels so snapping feels the same on every sheet.
   function originAt(c, free) {
     const bb = stockBounds();
@@ -1055,12 +1102,13 @@
     let closest = 10;
     let result = {x: world[0] - bb.minX, y: world[1] - bb.minY, label: ''};
     if (!snapEnabled || free) return result;
-    function test(x, y, label) {
+    function test(x, y, label, anchor = null) {
       const [px, py] = worldToCanvas(x, y);
       const distance = Math.hypot(px - c[0], py - c[1]);
-      if (distance < closest) {
+      // Prefer the part when it shares a point with the fitted stock.
+      if (distance < closest || (anchor && !result.anchor && distance === closest)) {
         closest = distance;
-        result = {x: x - bb.minX, y: y - bb.minY, label};
+        result = {x: x - bb.minX, y: y - bb.minY, label, anchor};
       }
     }
     for (const x of [bb.minX, bb.maxX]) {
@@ -1071,15 +1119,19 @@
     test(bb.minX + bb.w / 2, bb.minY + bb.h / 2, 'Stock center');
     for (const part of state.parts) {
       const {x, y, shape} = placement(part);
-      for (const h of shape.holes) test(x + h.cx, y + h.cy, 'Circle center');
-      test(part.cx, part.cy, 'Part center');
-      for (const ring of [shape.pts, ...shape.inner]) {
-        for (let i = 0; i < ring.length; i++) {
-          const a = ring[i], b = ring[(i + 1) % ring.length];
-          test(x + a[0], y + a[1], 'Corner');
-          test(x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2, 'Edge midpoint');
+      const partId = part.id;
+      shape.holes.forEach((h, index) => {
+        test(x + h.cx, y + h.cy, 'Circle center', {partId, kind: 'hole', index});
+      });
+      test(part.cx, part.cy, 'Part center', {partId, kind: 'center'});
+      [shape.pts, ...shape.inner].forEach((points, ring) => {
+        for (let index = 0; index < points.length; index++) {
+          const a = points[index], b = points[(index + 1) % points.length];
+          test(x + a[0], y + a[1], 'Part corner', {partId, kind: 'vertex', ring, index});
+          test(x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2, 'Edge midpoint',
+            {partId, kind: 'edge', ring, index});
         }
-      }
+      });
     }
     return result;
   }
@@ -1142,7 +1194,7 @@
         } else {
           if (!isSelected(hit.id)) { state.selectedIds = [hit.id]; resetHandleDir(); }
           canvasState.action = {
-            type: 'drag', startWorld: w,
+            type: 'drag', startWorld: w, bounds: combinedBBox(selectedParts()),
             snap: selectedParts().map(function (p) { return { p: p, cx: p.cx, cy: p.cy }; })
           };
         }
@@ -1155,6 +1207,7 @@
     }
     function placeOrigin(c, free) {
       candidate = originAt(c, free);
+      state.originAnchor = candidate.anchor || null;
       state.origin = {x: candidate.x, y: candidate.y};
       for (const input of $all('#origin-fields input')) input.classList.remove('invalid');
       drawLayout();
@@ -1179,6 +1232,17 @@
       var c = evtCanvas(e), w = canvasToWorld(c[0], c[1]);
       if (act.type === 'drag') {
         var dx = w[0] - act.startWorld[0], dy = w[1] - act.startWorld[1];
+        // A fitted sheet moves with the parts. Only snap to a fixed sheet.
+        const box = act.bounds;
+        const stock = state.stock;
+        const radius = 8 / canvasState.scale;
+        const centerDx = (stock.width - box.minX - box.maxX) / 2;
+        const centerDy = (stock.height - box.minY - box.maxY) / 2;
+        const snap = stock.custom && snapEnabled && !e.altKey;
+        act.centerX = snap && Math.abs(dx - centerDx) <= radius;
+        act.centerY = snap && Math.abs(dy - centerDy) <= radius;
+        if (act.centerX) dx = centerDx;
+        if (act.centerY) dy = centerDy;
         act.snap.forEach(function (s) { s.p.cx = s.cx + dx; s.p.cy = s.cy + dy; });
       } else if (act.type === 'rotate') {
         var cur = Math.atan2(w[1] - act.pivot[1], w[0] - act.pivot[0]);
@@ -1220,6 +1284,7 @@
         candidate = null;
         drawLayout();
       } else if (canvasState.action && state.stock.custom) {
+        canvasState.action = null;
         refitView();
         drawLayout();
       }
@@ -1532,6 +1597,7 @@
   function generateJob() {
     var fd = new FormData();
     var bb = stockBounds();
+    resolveOrigin(bb);
     var job = {
       material: state.material, tool_diameter: state.tool_diameter, machine_id: state.machine_id,
       thickness: state.thickness, tab_spacing: state.tab_spacing,

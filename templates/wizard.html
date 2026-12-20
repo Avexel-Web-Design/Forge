@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='multi1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='snap1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -104,7 +104,6 @@
                         <button type="button" class="btn small" data-edit="stock" aria-pressed="true">Stock</button>
                         <button type="button" class="btn small" data-edit="position" aria-pressed="false">Position</button>
                         <button type="button" class="btn small" data-edit="origin" aria-pressed="false">Origin</button>
-                        <button type="button" class="btn small" id="stock-unit">in</button>
                     </div>
                     <div class="layout-inputs" id="stock-fields">
                         <label>Width<input id="stock-width" type="text" autocomplete="off"></label>
@@ -122,6 +121,7 @@
                         <button type="button" class="btn small" id="origin-snap" aria-pressed="true">Snap</button>
                         <button type="button" class="btn small" id="origin-reset">Reset</button>
                     </div>
+                    <button type="button" class="btn small" id="stock-unit">in</button>
                 </div>
                 <canvas id="layout-canvas" width="600" height="400"></canvas>
                 <div id="layout-errors" class="errors" role="alert"></div>
@@ -320,6 +320,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='multi1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='snap1') }}"></script>
 </body>
 </html>

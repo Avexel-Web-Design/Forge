@@ -150,6 +150,36 @@ try {
     await originAt(2, 1);
     await originAt(5, 2);
     await page.click('[data-edit=position]');
+    const toolbar = await page.locator('#layout-tools').boundingBox();
+    const units = await page.locator('#stock-unit').boundingBox();
+    assert.ok(Math.abs(toolbar.x + toolbar.width - units.x - units.width) < 1);
+    const rect = await page.locator('#layout-canvas').boundingBox();
+    const k = Math.min((rect.width - 2) / 12, (rect.height - 2) / 8) * .8;
+    const mx = rect.x + rect.width / 2, my = rect.y + rect.height / 2;
+    async function drag(fromX, fromY, toX, toY) {
+      await page.mouse.move(fromX, fromY);
+      await page.mouse.down();
+      await page.mouse.move(toX, toY, {steps: 5});
+      await page.mouse.up();
+    }
+    await drag(mx - 1.5*k, my + 1.5*k, mx + 4, my + 1.5*k);
+    assert.equal(await page.inputValue('#position-x'), '3.5');
+    assert.ok(Math.abs(Number(await page.inputValue('#position-y')) - 1) < .1);
+    assert.equal(await page.inputValue('#origin-x'), '6.5');
+    await drag(mx, my + 1.5*k, mx - 2, my + 3);
+    assert.equal(await page.inputValue('#position-x'), '3.5');
+    assert.equal(await page.inputValue('#position-y'), '2.5');
+    assert.equal(await page.inputValue('#origin-y'), '3.5');
+    const handle = 1.5*k + 26;
+    await drag(mx, my - handle, mx + handle, my);
+    assert.equal(await page.inputValue('#origin-x'), '5.5');
+    assert.equal(await page.inputValue('#origin-y'), '3.5');
+    await drag(mx + handle, my, mx, my - handle);
+    await page.fill('#position-x', '2');
+    await page.fill('#position-y', '1');
+    await page.press('#position-y', 'Enter');
+    assert.equal(await page.inputValue('#origin-x'), '5');
+    assert.equal(await page.inputValue('#origin-y'), '2');
     assert.equal(await page.inputValue('#position-x'), '2');
     assert.equal(await page.inputValue('#position-y'), '1');
     await page.click('#btn-next');

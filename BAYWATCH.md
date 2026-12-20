@@ -15,9 +15,9 @@ Open http://127.0.0.1:7790/ and upload baywatch-coupon.dxf twice. Set thickness 
 
 ## Layout
 
-Stock starts fitted to the parts. Edit width or height to fix the sheet dimensions. Position sets the lower-left of a part’s rotated bounding box relative to the lower-left of the sheet. Shift-click to position multiple parts together. The in/mm button converts the displayed dimensions.
+Stock starts fitted to the parts. Edit width or height to fix the sheet dimensions. Position sets the lower-left of a part’s rotated bounding box relative to the lower-left of the sheet. Shift-click to position multiple parts together. Drag a part or selection near the middle of a fixed sheet to snap horizontally, vertically, or both. Dashed guides show which axes are centered. The in/mm button at the right end of the toolbar converts the displayed dimensions.
 
-Choose Origin to click or drag the G54 XY zero, or type its X and Y offsets from the sheet’s lower-left corner. Snap targets include stock corners, edge midpoints, part vertices and circle centers. Toggle Snap off or hold Alt for free placement. Reset restores the lower-left origin. The origin stays at the chosen sheet coordinates when parts move. Check the offset in Preview and the program header. Moving the origin can produce negative work coordinates.
+Choose Origin to click or drag the G54 XY zero, or type its X and Y offsets from the sheet’s lower-left corner. Snap targets include stock corners, edge midpoints, part vertices and circle centers. Toggle Snap off or hold Alt for free placement. An origin snapped to a part follows that feature as the part moves or rotates. When stock and part points coincide, the part takes priority. A typed or freely placed origin stays at its sheet coordinates. Removing the anchored part leaves the origin at its last sheet coordinates. Reset restores the lower-left origin. Check the offset in Preview and the program header. Moving the origin can produce negative work coordinates.
 
 ## Planning cuts
 

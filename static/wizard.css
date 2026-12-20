@@ -593,7 +593,8 @@ input { accent-color: var(--accent); }
   gap: 6px;
   min-width: 0;
 }
-#layout-tools { justify-content: space-between; margin-bottom: 12px; gap: 12px; }
+#layout-tools { margin-bottom: 12px; gap: 12px; }
+.layout-inputs { margin-left: auto; }
 #layout-tools .btn { white-space: nowrap; min-height: 36px; }
 #layout-tools [aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: rgba(255,107,0,.1); }
 .layout-inputs label { color: var(--muted); font-size: 13px; }
@@ -602,8 +603,9 @@ input { accent-color: var(--accent); }
 #stock-unit { width: 48px; font-weight: 600; }
 #layout-canvas.picking { cursor: crosshair; }
 @media (max-width: 850px) {
-  #layout-tools { flex-direction: column; align-items: stretch; gap: 8px; }
-  #stock-unit { margin-left: auto; }
+  #layout-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  #stock-unit { grid-area: 1 / 2; }
+  .layout-inputs { grid-column: 1 / -1; margin-left: 0; }
   .layout-inputs label { flex: 1; }
   .layout-inputs input { flex: 1; width: 100%; }
   #layout-tools .btn { padding-inline: 7px; font-size: 12px; }
