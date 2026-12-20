@@ -2,11 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
+## Baywatch CAM · FRC Team 7790
 
-PenguinCAM is a web-based CAM post-processor that generates CNC G-code from DXF files exported from Onshape. Built for FRC Team 6238, it automates the CAD-to-CNC workflow for flat plates without requiring CAM software.
-
-**Live deployment:** https://penguincam.popcornpenguins.com
+Read [AGENTS.md](AGENTS.md) and [BAYWATCH.md](BAYWATCH.md) first.
+The live app is https://cam.frc7790.com. The remaining guidance was inherited
+from PenguinCAM and may describe upstream behavior. Follow Baywatch's docs
+and current implementation where they differ.
 
 ## Development Commands
 
