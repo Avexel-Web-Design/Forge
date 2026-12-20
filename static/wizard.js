@@ -2387,6 +2387,7 @@
       if (d && typeof d === 'object' && (d.theme === 'light' || d.theme === 'dark')) applyTheme(d.theme);
     });
     var firstPage = 'setup';
+    var requestedPage = location.pathname.replace(/^\//, '');
     if (state.source === 'upload') {
       // Reopen saved jobs on Setup before entering the other editing steps.
       firstPage = location.pathname === '/settings' ? 'settings' : 'setup';
@@ -2414,6 +2415,12 @@
           for (const input of $all('#f-material input')) input.checked = input.value === state.material;
           renderThickness();
           renderParts();
+          // A refresh keeps its page once the project is loaded, if the job can reach it.
+          // Wait until the project editor is shown so the preview can size its viewport.
+          if (steps().includes(requestedPage) && requestedPage !== state.step) setTimeout(() => {
+            navigateTo(requestedPage, true);
+            history.replaceState({ step: state.step }, '', pageUrl(state.step));
+          });
         }
       });
     }
