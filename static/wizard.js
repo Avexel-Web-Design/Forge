@@ -2205,7 +2205,8 @@
         const mode = targets.every(v => tabMode(v.feature) === tabMode(first)) ? tabMode(first) : undefined;
         for (const el of tabs.querySelectorAll('button')) el.setAttribute('aria-pressed', String(mode === el.value));
         tabHint.hidden = mode !== 'manual';
-        tabHint.textContent = targets.length > 1 ? 'Select one region to place its tabs.'
+        tabHint.textContent = mode !== 'manual' ? ''
+          : targets.length > 1 ? 'Select one region to place its tabs.'
           : first.tabs.length ? first.tabs.length + ' placed. Click the region to add a tab, or a tab to remove it.'
           : 'Click the region to add a tab. With none placed, it cuts free.';
         const side = targets.every(v => sideOf(v.feature) === sideOf(first)) ? sideOf(first) : undefined;
