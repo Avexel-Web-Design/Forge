@@ -68,7 +68,7 @@ export async function gate(request, env, forward) {
   const sid = await open(key, cookie(request, cookieName), cam);
   const actor = sid && await member(env, sid);
   if (!actor) {
-    if (["/", "/app"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
+    if (["/", "/app", "/app/parts", "/app/layout", "/app/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
     if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
       return html('<a href="' + dash + '/cam-login" target="_blank" rel="noopener">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
     }

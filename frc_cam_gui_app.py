@@ -680,6 +680,9 @@ def index():
     return _serve_wizard_upload()
 
 
+@app.route('/app/parts')
+@app.route('/app/layout')
+@app.route('/app/preview')
 @app.route('/app')
 def wizard_app():
     """Alias for the root route: the standalone (DXF upload) wizard. Kept so existing

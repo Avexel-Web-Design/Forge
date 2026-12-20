@@ -107,48 +107,31 @@ html, body {
 
 .step h2 { margin: 0 0 12px; font-size: 18px; }
 
-/* ---- Full-page grid mode (upload only): all four steps at once, 2x2 ----
-   Setup upper-left, Parts lower-left, Layout upper-right, Preview lower-right.
-   The current step is highlighted; transitions still fire per-step side effects
-   (JS gotoStep), so a quadrant stays incomplete until you navigate to it. The
-   narrow Onshape panel never gets the .grid class, so it keeps the single-step
-   wizard. The running decisions summary is redundant here (all steps visible). */
-#wizard.grid #wiz-summary { display: none; }
-#wizard.grid #wiz-body {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 12px;
-  overflow: hidden;          /* each quadrant scrolls itself */
+#wiz-summary[hidden], .step[hidden] { display: none; }
+.step h2:focus { outline: none; }
+body[data-source="upload"] #wizard { height: 100dvh; }
+body[data-source="upload"] #wiz-body {
   min-height: 0;
+  padding: clamp(16px, 3vw, 40px);
 }
-#wizard.grid .step {
-  margin: 0;
-  min-height: 0;
-  overflow: auto;            /* quadrant content scrolls within its cell */
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+#wizard[data-page] { --page-width: 1120px; }
+#wizard[data-page="setup"], #wizard[data-page="parts"] { --page-width: 680px; }
+#wizard[data-page] :is(.step, #wiz-summary) {
+  max-width: var(--page-width);
+  margin-inline: auto;
+}
+#wizard[data-page] .step h2 { font-size: clamp(24px, 3vw, 32px); }
+#wizard[data-page] #dropzone {
   background: var(--panel);
+  padding: clamp(40px, 10vh, 96px) 16px;
 }
-#wizard.grid .step[data-step="setup"]   { grid-column: 1; grid-row: 1; }
-#wizard.grid .step[data-step="parts"]   { grid-column: 1; grid-row: 2; }
-#wizard.grid .step[data-step="layout"]  { grid-column: 2; grid-row: 1; }
-#wizard.grid .step[data-step="preview"] { grid-column: 2; grid-row: 2; }
-#wizard.grid .step.current {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(255,107,0,.12);
-}
-/* Narrow full-page widths: fall back to a single column, all steps still shown. */
-@media (max-width: 900px) {
-  #wizard.grid #wiz-body {
-    grid-template-columns: 1fr;
-    grid-template-rows: none;
-    grid-auto-rows: minmax(220px, auto);
-    overflow-y: auto;
-  }
-  #wizard.grid .step[data-step] { grid-column: 1; grid-row: auto; }
-}
+#wizard[data-page] #dropzone:is(:hover, :focus-visible, .drag) { border-color: var(--accent); }
+#wizard[data-page] #layout-canvas { display: block; height: clamp(300px, 100dvh - 400px, 880px); }
+#wizard[data-page] #viewer-container { height: clamp(300px, 100dvh - 470px, 820px); }
+#wizard[data-page] #wiz-nav { padding: 14px max(16px, (100% - var(--page-width)) / 2); }
+#wizard[data-page] #wiz-nav > * { flex: 0 1 auto; min-width: min(36vw, 144px); }
+#wizard[data-page] #wiz-nav .btn { min-height: 42px; }
+#wizard[data-page] #btn-back:disabled { visibility: hidden; }
 
 .field { display: block; margin: 0 0 14px; }
 .field > span, .field > legend { display: block; color: var(--muted); margin-bottom: 4px; font-size: 12px; }

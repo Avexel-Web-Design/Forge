@@ -9,11 +9,13 @@
     "test": "node --test cloud/*.test.mjs",
     "deploy": "cf deploy",
     "build": "cf build",
-    "deploy:podman": "bash cloud/cf-podman.sh deploy"
+    "deploy:podman": "bash cloud/cf-podman.sh deploy",
+    "test:pages": "node tests/wizard-pages.mjs"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.2.0",
     "cf": "1.2.0",
+    "playwright-core": "1.64.1",
     "vite": "8.4.4"
   },
   "type": "module"

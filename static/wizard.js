@@ -347,24 +347,34 @@
     });
   }
 
-  function gotoStep(name) {
+  function pageUrl(name) {
+    return (name === 'setup' ? '/app' : '/app/' + name) + location.search;
+  }
+
+  var previewRequest;
+  function gotoStep(name, fromHistory) {
+    if (previewRequest) { previewRequest.abort(); previewRequest = null; }
+    state.lastResponse = null;
     state.step = name;
     renderStepbar();
-    // Full-page grid mode shows all four steps at once (2x2) and just HIGHLIGHTS
-    // the current one; the narrow single-step mode (Onshape panel) hides the rest.
-    // Either way the per-step side effects below still fire on transition, so a
-    // quadrant stays "incomplete until you get there" (e.g. Preview generates only
-    // when you actually reach it).
-    var gridMode = $('#wizard').classList.contains('grid');
-    $all('.step').forEach(function (s) {
-      var isCurrent = s.getAttribute('data-step') === name;
-      if (gridMode) { s.hidden = false; s.classList.toggle('current', isCurrent); }
-      else { s.hidden = !isCurrent; s.classList.remove('current'); }
+    $all('.step').forEach(function (section) {
+      section.hidden = section.dataset.step !== name;
     });
+    var heading = $('.step:not([hidden]) h2');
+    if (state.source === 'upload') {
+      if (!fromHistory) history.pushState({ step: name }, '', pageUrl(name));
+      document.title = heading.textContent + ' · Baywatch CAM';
+      $('#wizard').dataset.page = name;
+    }
+    $('#wiz-body').scrollTop = 0;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
     var order = steps();
     $all('#stepbar li').forEach(function (li) {
       var s = li.getAttribute('data-step');
       li.classList.toggle('active', s === name);
+      if (s === name) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
       li.classList.toggle('done', order.indexOf(s) >= 0 && order.indexOf(s) < order.indexOf(name));
     });
     var idx = order.indexOf(name);
@@ -372,6 +382,7 @@
     var nextBtn = $('#btn-next');
     var isPreview = name === 'preview';
     nextBtn.hidden = isPreview;
+    if (!isPreview) nextBtn.textContent = 'Next · ' + $all('#stepbar li')[idx + 1].textContent;
     $('#final-action').hidden = !isPreview;
     if (name === 'layout') {
       updateLayoutInfo();
@@ -423,14 +434,14 @@
 
   // Jump to a step via the stepbar. Backward is always allowed; forward must clear the
   // same gates as pressing Next through each intervening step.
-  function navigateTo(name) {
+  function navigateTo(name, fromHistory) {
     var order = steps();
     var target = order.indexOf(name), cur = order.indexOf(state.step);
     if (target < 0 || target === cur) return;
     if (target > cur) {
       for (var i = cur; i < target; i++) { if (!canLeave(order[i])) return; }
     }
-    gotoStep(name);
+    gotoStep(name, fromHistory);
   }
 
   /* --------------------------------------------------------------- setup */
@@ -720,6 +731,10 @@
   function refitView() {
     var canvas = $('#layout-canvas');
     if (!canvas) return;
+    if (state.source === 'upload' && canvas.clientWidth && canvas.clientHeight) {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+    }
     var bb = combinedBBox();
     var w = bb ? Math.max(bb.w, 0.001) : 10;
     var h = bb ? Math.max(bb.h, 0.001) : 10;
@@ -893,6 +908,11 @@
 
   function bindLayout() {
     var canvas = $('#layout-canvas');
+    if (state.source === 'upload') {
+      new ResizeObserver(function () {
+        if (state.step === 'layout') { refitView(); drawLayout(); }
+      }).observe(canvas);
+    }
     function evtCanvas(e) {
       var rect = canvas.getBoundingClientRect();
       var t = e.touches ? e.touches[0] : e;
@@ -1017,7 +1037,7 @@
         'Orient each face so the tube runs vertically (the Y axis) — that is the axis of the ' +
         'tube jig on the machine. Both faces rotate together.';
     } else {
-      el.textContent = '↔ Widen the panel for easier layout. Click to select (Shift-click for multiple), ' +
+      el.textContent = 'Click to select (Shift-click for multiple), ' +
         'drag to move, drag the round handle to rotate (snaps to 45°). The dotted box is the stock; ' +
         'its lower-left is the G54 origin.';
     }
@@ -1341,15 +1361,18 @@
     fd.append('job', JSON.stringify(job));
     fd.append('timestamp', timestamp());
     dbg('process-job:req', { parts: job.parts.length });
-    return fetch('/process-job', { method: 'POST', body: fd })
+    previewRequest = new AbortController();
+    var signal = previewRequest.signal;
+    return fetch('/process-job', { method: 'POST', body: fd, signal: signal })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
+        if (signal.aborted) return;
         if (!res.ok || !res.j.success) { showGenErrors(res.j); return; }
         dbg('process-job:ok', { parts: (res.j.parts || []).length, time: res.j.cycle_time });
         state.lastResponse = res.j;
         showResult(res.j);
       })
-      .catch(function (e) { dbg('process-job:fail', String(e)); $('#preview-errors').textContent = 'Request failed: ' + e; $('#gen-status').textContent = ''; });
+      .catch(function (e) { if (signal.aborted) return; dbg('process-job:fail', String(e)); $('#preview-errors').textContent = 'Request failed: ' + e; $('#gen-status').textContent = ''; });
   }
 
   function generateSingle() {
@@ -1627,18 +1650,18 @@
       var d = e.data;
       if (d && typeof d === 'object' && (d.theme === 'light' || d.theme === 'dark')) applyTheme(d.theme);
     });
-    // Full-page (upload) mode shows all steps at once in a 2x2 grid; the narrow
-    // Onshape panel iframe keeps the one-step-at-a-time wizard.
     if (state.source === 'upload') {
-      $('#wizard').classList.add('grid');
-      // 2.5D derives thickness/layers from Onshape's geometry APIs (build_multilayer_dxf)
-      // and can't be produced from a plain DXF upload — offer only 2D and Tubing here.
-      var opt25 = $('#opt-mode-25d'); if (opt25) opt25.hidden = true;
-      var r25 = $('input[name="mode"][value="2.5d"]'); if (r25) r25.disabled = true;
-
+      // Files stay in this tab. A reload starts a new job, so its first page is Setup.
+      history.replaceState({ step: 'setup' }, '', pageUrl('setup'));
+      window.addEventListener('popstate', function (event) {
+        var target = event.state && event.state.step;
+        navigateTo(target, true);
+        // A deleted part or invalid placement can make an old Forward entry invalid.
+        if (state.step !== target) history.replaceState({ step: state.step }, '', pageUrl(state.step));
+      });
       establishUploadSession();
     }
-    gotoStep('setup');
+    gotoStep('setup', true);
     dbg('init', { source: state.source, authed: CFG.authenticated, theme: CFG.theme });
     if (state.source === 'onshape' && !CFG.authenticated) {
       $('#connect-overlay').hidden = false;

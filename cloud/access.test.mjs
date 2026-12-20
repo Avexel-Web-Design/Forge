@@ -18,7 +18,9 @@ test("guest requests cannot use DXF, downloads, or panel data", async () => {
   for (const path of ["/download/x","/part-outline","/session/verify","/onshape/export-face"]) {
     assert.equal((await gate(new Request(cam+path), env, block)).status, 403);
   }
-  assert.equal((await gate(new Request(cam), env, block)).headers.get("Location"), dash+"/cam-login");
+  for (const path of ["/", "/app", "/app/parts", "/app/layout", "/app/preview"]) {
+    assert.equal((await gate(new Request(cam+path), env, block)).headers.get("Location"), dash+"/cam-login");
+  }
   const kiosk = new Request(dash+"/cam-login",{headers:{cookie:"learnfrc_kiosk=1; learnfrc_google_session=token"}});
   assert.equal((await gate(kiosk,env,block)).status,403);
 });
