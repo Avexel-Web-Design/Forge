@@ -196,90 +196,151 @@
     return { moves: moves, bounds: b };
   };
 
-  // Sample the swept cutter in stock coordinates. The outer ring folds down
-  // to the spoilboard to close the four edges of the sheet.
+  // Remaining material is a heightmap texture; the box is raymarched against
+  // it in the fragment shader. Bilinear filtering plus partial coverage at
+  // the cutter rim gives smooth walls instead of a per-vertex staircase.
   function cutStock(width, depth, height, opts, moves) {
-    const resolution = Math.min(28, 640 / Math.max(width, depth));
+    const resolution = Math.min(400, Math.sqrt(6e6 / (width * depth)), 4096 / Math.max(width, depth));
     const nx = Math.max(2, Math.ceil(width * resolution));
     const ny = Math.max(2, Math.ceil(depth * resolution));
-    const dx = width / nx, dy = depth / ny, stride = nx + 3;
+    const dx = width / nx, dy = depth / ny;
     const ox = opts.origin?.x || 0, oy = opts.origin?.y || 0;
-    const geo = new THREE.PlaneGeometry(width, depth, nx + 2, ny + 2);
-    const pos = geo.attributes.position;
-    for (let j = -1; j <= ny + 1; j++) {
-      for (let i = -1; i <= nx + 1; i++) {
-        const inside = i >= 0 && j >= 0 && i <= nx && j <= ny;
-        pos.setXYZ((j + 1) * stride + i + 1, Math.max(0, Math.min(width, i * dx)) - ox,
-          inside ? height : 0, oy - Math.max(0, Math.min(depth, j * dy)));
-      }
-    }
+    const data = new Uint8Array(nx * ny).fill(255);
+    const texture = new THREE.DataTexture(data, nx, ny, THREE.LuminanceFormat || THREE.RedFormat, THREE.UnsignedByteType);
+    texture.unpackAlignment = 1;
+    texture.magFilter = texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+    const geo = new THREE.BoxGeometry(width, height, depth);
+    geo.translate(width / 2 - ox, height / 2, oy - depth / 2);
     const material = new THREE.ShaderMaterial({
-      extensions: { derivatives: true },
-      side: THREE.DoubleSide,
-      uniforms: { thickness: { value: height } },
+      extensions: { derivatives: true, fragDepth: true },
+      side: THREE.BackSide,
+      uniforms: {
+        heights: { value: texture },
+        thickness: { value: height },
+        bmin: { value: new THREE.Vector3(-ox, 0, oy - depth) },
+        bmax: { value: new THREE.Vector3(width - ox, height, oy) },
+        texel: { value: new THREE.Vector2(1 / nx, 1 / ny) },
+        cell: { value: Math.min(dx, dy) },
+      },
       vertexShader: `
-        varying vec3 p;
+        varying vec3 wp;
         void main() {
-          p = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.);
+          wp = (modelMatrix * vec4(position, 1.)).xyz;
+          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
         }`,
       fragmentShader: `
-        varying vec3 p;
-        uniform float thickness;
+        varying vec3 wp;
+        uniform sampler2D heights;
+        uniform float thickness, cell;
+        uniform vec3 bmin, bmax;
+        uniform vec2 texel;
+        vec2 uvAt(vec3 p) {
+          return vec2((p.x - bmin.x) / (bmax.x - bmin.x), (bmax.z - p.z) / (bmax.z - bmin.z));
+        }
+        float hAt(vec2 uv) { return texture2D(heights, uv).r * thickness; }
         void main() {
-          if (p.y <= 0.000001) discard;
-          vec3 normal = normalize(cross(dFdx(p), dFdy(p)));
-          float light = .55 + .45 * abs(dot(normal, normalize(vec3(.45,1.,.6))));
-          vec3 color = mix(vec3(.24,.26,.29), vec3(.63,.65,.68), p.y / thickness);
+          vec3 ro = cameraPosition, rd = normalize(wp - ro);
+          vec3 inv = 1. / rd;
+          vec3 ta = (bmin - ro) * inv, tb = (bmax - ro) * inv;
+          vec3 tn = min(ta, tb), tf = max(ta, tb);
+          float t0 = max(max(tn.x, tn.y), tn.z), t1 = min(min(tf.x, tf.y), tf.z);
+          if (t1 <= max(t0, 0.)) discard;
+          bool entered = t0 > 0.;
+          t0 = max(t0, 0.);
+          float horiz = max(length(rd.xz), 1e-4);
+          float n = clamp(ceil((t1 - t0) * horiz / (.5 * cell)), 2., 700.);
+          float dt = (t1 - t0) / n, eps = thickness * .004;
+          float lo = t0, hi = -1.;
+          for (int k = 0; k <= 700; k++) {
+            if (float(k) > n) break;
+            float t = t0 + float(k) * dt;
+            vec3 p = ro + rd * t;
+            float h = hAt(uvAt(p));
+            if (h > eps && p.y <= h + eps * .25) { hi = t; break; }
+            lo = t;
+          }
+          if (hi < 0.) discard;
+          vec3 normal;
+          vec3 p = ro + rd * hi;
+          if (hi == t0 && entered && p.y < thickness - eps) {
+            normal = tn.x >= tn.y && tn.x >= tn.z ? vec3(-sign(rd.x), 0., 0.) : vec3(0., 0., -sign(rd.z));
+          } else {
+            if (hi > t0) {
+              for (int k = 0; k < 10; k++) {
+                float t = .5 * (lo + hi);
+                vec3 q = ro + rd * t;
+                float h = hAt(uvAt(q));
+                if (h > eps && q.y <= h) hi = t; else lo = t;
+              }
+              p = ro + rd * hi;
+            }
+            vec2 uv = uvAt(p);
+            float sx = (hAt(uv + vec2(texel.x, 0.)) - hAt(uv - vec2(texel.x, 0.))) / (2. * texel.x * (bmax.x - bmin.x));
+            float sy = (hAt(uv + vec2(0., texel.y)) - hAt(uv - vec2(0., texel.y))) / (2. * texel.y * (bmax.z - bmin.z));
+            normal = normalize(vec3(-sx, 1., sy));
+          }
+          float light = .55 + .45 * abs(dot(normal, normalize(vec3(.45, 1., .6))));
+          vec3 color = mix(vec3(.24, .26, .29), vec3(.63, .65, .68), clamp(p.y / thickness, 0., 1.));
           gl_FragColor = vec4(color * light, 1.);
+          vec4 clip = projectionMatrix * viewMatrix * vec4(p, 1.);
+          gl_FragDepthEXT = clamp(.5 * clip.z / clip.w + .5, 0., 1.);
         }`
     });
     const mesh = new THREE.Mesh(geo, material);
+    mesh.frustumCulled = false;
     let cursor = 0;
     function advance(index) {
       let dirty = false;
       if (index < cursor) {
-        for (let j = 0; j <= ny; j++)
-          for (let i = 0; i <= nx; i++) pos.setY((j + 1) * stride + i + 1, height);
+        data.fill(255);
         cursor = 0;
         dirty = true;
       }
+      const soft = Math.max(dx, dy);
       for (; cursor < index; cursor++) {
         const {type, from: a, to: b, tool} = moves[cursor];
         if (type === 'G0' || Math.min(a.z, b.z) >= height) continue;
         const r = (opts.tools[tool] || opts.toolDiameter || .157) / 2;
+        const reachR = r + soft;
         const vx = b.x - a.x, vy = b.y - a.y, vz = b.z - a.z;
         const length2 = vx * vx + vy * vy;
-        const bottom = Math.max(0, Math.ceil((Math.min(a.y, b.y) + oy - r) / dy));
-        const top = Math.min(ny, Math.floor((Math.max(a.y, b.y) + oy + r) / dy));
+        const bottom = Math.max(0, Math.ceil((Math.min(a.y, b.y) + oy - reachR) / dy - .5));
+        const top = Math.min(ny - 1, Math.floor((Math.max(a.y, b.y) + oy + reachR) / dy - .5));
         for (let j = bottom; j <= top; j++) {
-          const y = j * dy - oy - a.y;
+          const y = (j + .5) * dy - oy - a.y;
           // Limit diagonal sweeps to the small section crossing this row.
-          const t = vy ? y / vy : 0, span = vy ? r / Math.abs(vy) : 1;
+          const t = vy ? y / vy : 0, span = vy ? reachR / Math.abs(vy) : 1;
           const x0 = a.x + ox + vx * Math.max(0, t - span);
           const x1 = a.x + ox + vx * Math.min(1, t + span);
-          const left = Math.max(0, Math.ceil((Math.min(x0, x1) - r) / dx));
-          const right = Math.min(nx, Math.floor((Math.max(x0, x1) + r) / dx));
+          const left = Math.max(0, Math.ceil((Math.min(x0, x1) - reachR) / dx - .5));
+          const right = Math.min(nx - 1, Math.floor((Math.max(x0, x1) + reachR) / dx - .5));
           for (let i = left; i <= right; i++) {
-            const x = i * dx - ox - a.x;
+            const x = (i + .5) * dx - ox - a.x;
             const projection = length2 ? (x * vx + y * vy) / length2 : 0;
             const nearest = Math.min(1, Math.max(0, projection));
             const d2 = (x - nearest * vx) ** 2 + (y - nearest * vy) ** 2;
-            if (d2 > r * r) continue;
+            if (d2 > reachR * reachR) continue;
+            const coverage = Math.min(1, Math.max(0, (r - Math.sqrt(d2)) / soft + .5));
+            if (!coverage) continue;
             let z = Math.min(a.z, b.z);
             if (length2 && vz) {
-              const reach = Math.sqrt(Math.max(0, (r*r - d2) / length2 + (projection - nearest)**2));
+              const rr = Math.min(d2, r * r);
+              const reach = Math.sqrt(Math.max(0, (r*r - rr) / length2 + (projection - nearest)**2));
               z = a.z + vz * Math.min(1, Math.max(0, projection - Math.sign(vz) * reach));
             }
-            const k = (j + 1) * stride + i + 1;
-            if (z < pos.getY(k)) {
-              pos.setY(k, Math.max(0, z));
+            z = Math.max(0, Math.min(height, z));
+            const k = j * nx + i;
+            const value = Math.round(255 * (z + (1 - coverage) * (height - z)) / height);
+            if (value < data[k]) {
+              data[k] = value;
               dirty = true;
             }
           }
         }
       }
-      if (dirty) pos.needsUpdate = true;
+      if (dirty) texture.needsUpdate = true;
     }
     return {mesh, advance};
   }
@@ -304,6 +365,7 @@
         if (obj.geometry) obj.geometry.dispose();
         if (obj.material) {
           if (obj.material.map) obj.material.map.dispose();
+          if (obj.material.uniforms && obj.material.uniforms.heights) obj.material.uniforms.heights.value.dispose();
           obj.material.dispose();
         }
       });
