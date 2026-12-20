@@ -75,15 +75,36 @@ window.teamProjects = async function ({snapshot, restore}) {
           for (const item of picker.children) item.setAttribute('aria-pressed',item === choice);
         });
         choice.setAttribute('aria-pressed',f === value);
+        if (f) markFolder(choice,f);
       }
     }
     function closeMenu() { menu.hidden = true; }
-    document.addEventListener('pointerdown',e => { if (!menu.contains(e.target)) closeMenu(); });
+    function markFolder(el,name) {
+      el.dataset.folder = name;
+      el.setAttribute('aria-haspopup','menu');
+    }
+    // Some browsers dispatch contextmenu on press, others on release.
+    // Cancel the native event even if the new menu is under the pointer.
+    document.addEventListener('pointerdown',event => {
+      const target = event.target.closest('[data-folder]');
+      if (event.button === 2 && target) {
+        event.preventDefault();
+        folderMenu(event,target);
+      } else if (!menu.contains(event.target)) closeMenu();
+    },true);
+    document.addEventListener('contextmenu',event => {
+      const target = event.target.closest('[data-folder]');
+      if (!target && !menu.contains(event.target)) return;
+      event.preventDefault();
+      if (target && (menu.hidden || menu.dataset.folderName !== target.dataset.folder))
+        folderMenu(event,target);
+    },true);
     document.addEventListener('keydown',e => { if (e.key === 'Escape') closeMenu(); });
     window.addEventListener('scroll',closeMenu);
     menu.addEventListener('focusout',closeMenu);
-    function folderMenu(event, name) {
-      event.preventDefault();
+    function folderMenu(event, target) {
+      const name = target.dataset.folder;
+      menu.dataset.folderName = name;
       menu.replaceChildren();
       const remove = button(menu,'Delete', async () => {
         closeMenu();
@@ -95,7 +116,7 @@ window.teamProjects = async function ({snapshot, restore}) {
       });
       remove.setAttribute('role','menuitem');
       menu.hidden = false;
-      const rect = event.currentTarget.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
       menu.style.left = Math.min(event.clientX || rect.left, innerWidth-menu.offsetWidth-8)+'px';
       menu.style.top = Math.min(event.clientY || rect.bottom, innerHeight-menu.offsetHeight-8)+'px';
       remove.focus({preventScroll:true});
@@ -144,10 +165,7 @@ window.teamProjects = async function ({snapshot, restore}) {
           render();
         });
         el.setAttribute('aria-pressed',f === folder);
-        if (f) {
-          el.setAttribute('aria-haspopup','menu');
-          el.oncontextmenu = event => folderMenu(event,f);
-        }
+        if (f) markFolder(el,f);
       }
       for (const p of catalog.projects) {
         if (folder !== null && p.folder !== folder) continue;

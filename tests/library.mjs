@@ -19,6 +19,14 @@ try {
   await page.click('#add-project');
   const choices = page.getByRole('group',{name:'New project folder'});
   assert.equal(await choices.getByText('Robot').getAttribute('aria-pressed'),'true');
+  await page.evaluate(() => {
+    window.contextEvents = [];
+    document.addEventListener('contextmenu', e => window.contextEvents.push(e.defaultPrevented));
+  });
+  await choices.getByText('Robot').click({button:'right'});
+  await page.getByRole('menuitem',{name:'Delete'}).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.contextEvents),[true]);
+  await page.keyboard.press('Escape');
   await choices.getByText('Unfiled').click();
   await choices.getByText('Robot').click();
   await page.fill('#entry-name','Intake');
@@ -53,7 +61,11 @@ try {
   await page.getByText('Intake plates').click();
   await page.waitForSelector('#parts-list li');
   await page.click('#all-projects');
+  await page.evaluate(() => document.addEventListener('contextmenu', e => {
+    window.menuCancelled = e.defaultPrevented;
+  }));
   await page.locator('#folders').getByText('Robot').click({button:'right'});
+  assert.equal(await page.evaluate(() => window.menuCancelled),true);
   await page.getByRole('menuitem',{name:'Delete'}).click();
   await page.locator('#folders').getByText('Robot').waitFor({state:'detached'});
   await page.locator('#folders').getByText('Unfiled').click();
