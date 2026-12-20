@@ -54,7 +54,10 @@ try {
   await page.waitForSelector('#parts-list li');
   await page.click('#all-projects');
   assert.equal(await page.isVisible('#delete-folder'),false);
+  const folderBounds = () => page.locator('#folders').getByText('Robot').boundingBox();
+  const beforeSelection = await folderBounds();
   await page.locator('#folders').getByText('Robot').click();
+  assert.deepEqual(await folderBounds(),beforeSelection);
   await page.click('#delete-folder');
   await page.click('#cancel-folder-delete');
   assert.equal(await page.isVisible('#folder-confirm'),false);
