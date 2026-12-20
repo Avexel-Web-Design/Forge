@@ -716,17 +716,12 @@ input { accent-color: var(--accent); }
 #rename-folder[hidden], #delete-folder[hidden] { display: block; visibility: hidden; }
 #rename-folder svg, #delete-folder svg { display: block; margin: auto; }
 #delete-folder:is(:hover,:focus-visible) { color: var(--danger); }
-#confirm-folder-delete { color: var(--danger); background: var(--panel-2); }
+#confirm-folder-delete, #confirm-folder-delete-projects { color: var(--danger); background: var(--panel-2); }
 #folder-confirm:not([hidden]) {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
   padding: 12px; background: var(--panel); border-radius: 10px; margin-bottom: 16px;
 }
 #folder-confirm > span { margin-right: auto; overflow-wrap: anywhere; }
-#folder-delete-projects:not([hidden]) {
-  display: flex; align-items: center; gap: 8px; flex-basis: 100%;
-  color: var(--muted); font-size: 13px; cursor: pointer;
-}
-#folder-delete-projects:has(input:disabled) { cursor: default; opacity: .75; }
 
 #cnc { margin-top: 14px; }
 #cnc summary { cursor: pointer; }

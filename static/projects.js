@@ -78,34 +78,17 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
         choice.setAttribute('aria-pressed',f === value);
       }
     }
-    const deleteProjectsOption = $('folder-delete-projects'), deleteProjectsBox = $('delete-folder-projects');
-    function syncFolderDelete(inFolder, deletable) {
-      const message = $('folder-delete-message');
-      const projects = count => count + (count === 1 ? ' project' : ' projects');
-      if (deleteProjectsBox.checked)
-        message.textContent = 'Delete “'+folder+'”? ' +
-          (deletable === inFolder
-            ? 'Its ' + projects(deletable) + ' will also be deleted.'
-            : projects(deletable) + ' in it will also be deleted; the rest will no longer be in a folder.');
-      else
-        message.textContent = 'Delete “'+folder+'”? Its projects will no longer be in a folder.';
-      $('confirm-folder-delete').textContent = deleteProjectsBox.checked ? 'Delete folder and projects' : 'Delete folder';
-    }
     $('delete-folder').onclick = () => {
       if (!folder) return;
       entry.hidden = true;
       const inFolder = catalog.projects.filter(p => p.folder === folder).length;
       const deletable = catalog.projects.filter(p => p.folder === folder && p.canDelete).length;
-      deleteProjectsBox.checked = false;
-      deleteProjectsBox.disabled = !deletable;
-      deleteProjectsOption.hidden = !inFolder;
-      $('folder-delete-projects-label').textContent = !deletable
-        ? 'These projects can only be deleted by their creators or team leadership.'
-        : deletable === inFolder
-          ? 'Also delete ' + deletable + (deletable === 1 ? ' project' : ' projects') + ' in this folder'
-          : 'Also delete ' + deletable + ' of ' + inFolder + ' projects in this folder (the rest will no longer be in a folder)';
-      deleteProjectsBox.onchange = () => syncFolderDelete(inFolder, deletable);
-      syncFolderDelete(inFolder, deletable);
+      const projects = count => count + (count === 1 ? ' project' : ' projects');
+      $('folder-delete-message').textContent = 'Delete “'+folder+'”?' +
+        (!inFolder ? ''
+          : deletable === inFolder ? ' Its ' + projects(inFolder) + ' will no longer be in a folder unless you delete them too.'
+          : deletable ? ' You can delete ' + deletable + ' of its ' + projects(inFolder) + '; the rest will no longer be in a folder.'
+          : ' Its projects will no longer be in a folder. They can only be deleted by their creators or team leadership.');
       confirm.hidden = false;
       $('cancel-folder-delete').focus();
     };
@@ -113,10 +96,9 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       confirm.hidden = true;
       $('delete-folder').focus();
     };
-    $('confirm-folder-delete').onclick = async () => {
+    async function confirmFolderDelete(withProjects) {
       if (!folder || confirm.hidden) return;
       const name = folder;
-      const withProjects = deleteProjectsBox.checked && !deleteProjectsBox.disabled;
       confirm.hidden = true;
       try {
         await api('/api/projects/folders?name='+encodeURIComponent(name)+(withProjects ? '&deleteProjects=1' : ''),{method:'DELETE'});
@@ -125,7 +107,9 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
         chooseFolder(destination === name ? '' : destination);
         render();
       } catch (error) { report(error.message); }
-    };
+    }
+    $('confirm-folder-delete').onclick = () => confirmFolderDelete(false);
+    $('confirm-folder-delete-projects').onclick = () => confirmFolderDelete(true);
     function create(kind) {
       confirm.hidden = true;
       entry.hidden = false;

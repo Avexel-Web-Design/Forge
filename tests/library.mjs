@@ -104,11 +104,9 @@ try {
   await page.getByText('TempDate').waitFor();
   await page.locator('#folders').getByText('Temp').click();
   await page.click('#delete-folder');
-  assert.equal(await page.getByText('Also delete 1 project in this folder').isVisible(),true);
-  await page.check('#delete-folder-projects');
-  assert.equal(await page.textContent('#folder-delete-message'),'Delete “Temp”? Its 1 project will also be deleted.');
-  assert.equal(await page.textContent('#confirm-folder-delete'),'Delete folder and projects');
-  await page.click('#confirm-folder-delete');
+  assert.equal(await page.textContent('#folder-delete-message'),'Delete “Temp”? Its 1 project will no longer be in a folder unless you delete them too.');
+  assert.equal(await page.getByText('Delete folder and projects',{exact:true}).isVisible(),true);
+  await page.click('#confirm-folder-delete-projects');
   await page.locator('#folders').getByText('Temp').waitFor({state:'detached'});
   await page.getByText('TempDate').waitFor({state:'detached'});
   await page.getByText('No projects here yet.').waitFor();
