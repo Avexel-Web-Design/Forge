@@ -23,6 +23,19 @@ try {
       : await store(request);
     await route.fulfill({ status: res.status, json: await res.json() });
   });
+  await page.goto(base + '/settings');
+  await page.click('#cnc-pair');
+  await page.waitForFunction(() => document.querySelector('#cnc-code').textContent.length === 36);
+  const poll = async (key, ack = '') =>
+    (
+      await store(
+        new Request(base + '/api/cnc/device', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + key, 'X-Delivered': ack },
+        }),
+      )
+    ).json();
+  const { secret } = await poll(await page.textContent('#cnc-code'));
   await page.goto(base);
   await page.click('#add-folder');
   await page.fill('#entry-name', 'Robot');
@@ -40,32 +53,35 @@ try {
   const result = page.waitForResponse('**/process-job');
   await page.click('#btn-next');
   const program = await (await result).json();
-  assert.ok(program.filename, JSON.stringify(program.preflight || program.error));
-  await page.click('#cnc summary');
-  await page.click('#cnc-pair');
-  await page.waitForFunction(() => document.querySelector('#cnc-code').textContent.length === 36);
-  const poll = async (key, ack = '') =>
-    (
-      await store(
-        new Request(base + '/api/cnc/device', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + key, 'X-Delivered': ack },
-        }),
-      )
-    ).json();
-  const { secret } = await poll(await page.textContent('#cnc-code'));
-  await page.click('#cnc-send');
-  await page.getByText(/Queued · AltMill/).waitFor();
-  const job = await poll(secret);
-  assert.equal(job.folder, 'Robot');
-  assert.equal(job.name, 'Intake.nc');
-  const download = await fetch(base + '/download/' + program.filename);
-  assert.deepEqual(
-    Buffer.concat(job.chunks.map((chunk) => Buffer.from(chunk, 'base64'))),
-    Buffer.from(await download.arrayBuffer()),
-  );
-  await poll(secret, job.id);
-  await page.getByText(/Delivered · AltMill/).waitFor();
+  if (process.env.TEST_DRAFT) {
+    assert.ok(program.draft_token);
+    assert.equal(program.filename, null);
+    assert.ok(await page.isDisabled('#cnc-send'));
+    assert.doesNotMatch(
+      await page.innerText('#cut-checks'),
+      /usable Z|feeds and speeds|Tool changes are unverified/,
+    );
+    const pending = page.waitForEvent('download');
+    await page.click('#btn-do');
+    const draft = await pending;
+    assert.match(draft.suggestedFilename(), /^SIMULATION-ONLY-/);
+    assert.equal(await draft.failure(), null);
+  } else {
+    assert.ok(program.filename, JSON.stringify(program.preflight || program.error));
+    assert.equal(await page.isVisible('#cnc-pair'), false);
+    await page.click('#cnc-send');
+    await page.getByText(/Queued · AltMill/).waitFor();
+    const job = await poll(secret);
+    assert.equal(job.folder, 'Robot');
+    assert.equal(job.name, 'Intake.nc');
+    const download = await fetch(base + '/download/' + program.filename);
+    assert.deepEqual(
+      Buffer.concat(job.chunks.map((chunk) => Buffer.from(chunk, 'base64'))),
+      Buffer.from(await download.arrayBuffer()),
+    );
+    await poll(secret, job.id);
+    await page.getByText(/Delivered · AltMill/).waitFor();
+  }
 } finally {
   await browser.close();
 }

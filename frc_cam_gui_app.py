@@ -93,7 +93,7 @@ class FileTokenManager:
         self.lock = threading.Lock()
         self.use_session = os.environ.get('VERCEL') == '1'  # Use session storage on Vercel
 
-    def register_file(self, filepath, real_filename, *, settings_revision=None):
+    def register_file(self, filepath, real_filename, *, settings_revision=None, draft=False):
         """
         Register a file and return a secure random token.
 
@@ -108,6 +108,7 @@ class FileTokenManager:
         file_info = {
             'filepath': filepath,
             'settings_revision': settings_revision,
+            'draft': draft,
             'filename': real_filename,
             'created': time.time()
         }
@@ -1255,12 +1256,14 @@ def process_job():
         header = prepared[0]['pp']
         checks = baywatch.preflight(header, result.gcode, stock_w, stock_h)
         output_token = None
-        if not checks['blocked']:
+        draft = bool(checks['blocked'])
+        if not checks['violations']:
             output_path = os.path.join(OUTPUT_FOLDER, secrets.token_hex(16) + '.nc')
             with open(output_path, 'w') as fh:
-                fh.write(result.gcode.replace('DRAFT - SIMULATION ONLY', 'VERIFY SETUP BEFORE RUNNING', 1))
+                fh.write(result.gcode if draft else result.gcode.replace('DRAFT - SIMULATION ONLY', 'VERIFY SETUP BEFORE RUNNING', 1))
             output_token = file_token_manager.register_file(
-                output_path, 'DRAFT-' + result.filename, settings_revision=machine_record['revision'])
+                output_path, ('SIMULATION-ONLY-' if draft else 'DRAFT-') + result.filename,
+                settings_revision=machine_record['revision'], draft=draft)
 
         log(f"[JOB] assembled {result.stats['num_parts']} parts, "
             f"{result.stats['total_lines']} lines, {result.stats['cycle_time_display']}")
@@ -1272,7 +1275,8 @@ def process_job():
 
         return jsonify({
             'success': True,
-            'filename': output_token,
+            'filename': None if draft else output_token,
+            'draft_token': output_token if draft else None,
             'gcode': result.gcode,
             'cycle_time': result.stats.get('cycle_time_display'),
             'cycle_time_seconds': result.stats.get('cycle_time_seconds'),
@@ -1345,7 +1349,7 @@ def download_file(token):
             return jsonify({'error': 'File not found or expired'}), 404
 
         revision = file_info.get('settings_revision')
-        if request.headers.get('X-Cam-Transfer') and revision is None:
+        if request.headers.get('X-Cam-Transfer') and (revision is None or file_info.get('draft')):
             return jsonify(error='Preview the Baywatch job first.'), 409
         if revision is not None and revision != machine_settings.settings()['revision']:
             return jsonify(error='Team settings changed. Regenerate the preview before downloading.'), 409

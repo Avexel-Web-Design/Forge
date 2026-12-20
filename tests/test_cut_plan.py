@@ -208,10 +208,14 @@ def test_manual_cut_checks_and_rates(client):
     plan = {'h0': dict(operation='hole',tool='drill')}
     result = submit(client,plan).json
     assert not result['filename'] and result['preflight']['manual_tool'] == 3
+    draft_url = '/download/' + result['draft_token']
+    assert b'SIMULATION ONLY' in client.get(draft_url).data
+    assert client.get(draft_url, headers={'X-Cam-Transfer':'1'}).status_code == 409
     assert 'M6' not in result['gcode']
     update_settings(client, drill_z=.74, plywood_drill_reviewed=1,
                     plywood_drill_spindle_speed=12345, plywood_drill_plunge_rate=13.5)
     result = submit(client,plan).json
+    assert not result['draft_token']
     assert not result['filename'] and 'retract exceeds' in result['preflight']['blocked'][0]
     update_settings(client, drill_z=1)
     result = submit(client,plan).json

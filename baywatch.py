@@ -219,9 +219,10 @@ def preflight(pp, code, width, height):
     settings = pp.machine_settings
     tools = pp.used_tools
     blocked = []
+    pending = []
     single = len(tools) == 1
     if not single and not settings['atc_verified']:
-        blocked.append('Tool changes are unverified. Use one tool or commission the ATC in Settings.')
+        pending.append('Tool changes are unverified. Use one tool or commission the ATC in Settings.')
     ox, oy = pp.work_origin
     x = y = z = 0.
     xmin = ymin = zmin = zmax = 0.
@@ -286,11 +287,11 @@ def preflight(pp, code, width, height):
         labels.append(label)
         limit = settings[key+'_z']
         if not limit:
-            blocked.append(f'{label}: enter measured usable Z in Settings.')
+            pending.append(f'{label}: enter measured usable Z in Settings.')
         elif peaks[key] > limit + 1e-7:
             blocked.append(f'{label}: retract exceeds {limit}″ usable Z.')
         if not settings[f'{pp.material_key}_{key}_reviewed']:
-            blocked.append(f'{label}: review {pp.material_name} feeds and speeds in Settings.')
-    return dict(blocked=blocked, tools=labels, manual_tool=next(iter(tools.values())) if single else None,
+            pending.append(f'{label}: review {pp.material_name} feeds and speeds in Settings.')
+    return dict(blocked=blocked + pending, violations=blocked, tools=labels, manual_tool=next(iter(tools.values())) if single else None,
                 z_min=zmin, z_max=zmax,
                 margins=[math.ceil(max(0,v-1e-9)*10000)/10000 for v in (-xmin,xmax-width,-ymin,ymax-height)])

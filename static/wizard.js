@@ -341,7 +341,8 @@
     var order = steps();
     var settingsOpen = name === 'settings';
     $('#machine-link').setAttribute('aria-current', settingsOpen ? 'page' : 'false');
-    if (settingsOpen) loadMachine();
+    if (settingsOpen) { loadMachine(); refreshReceiver(); }
+    else $('#cnc-code').textContent = '';
     if (name === 'toolpaths') renderToolpaths();
     var idx = order.indexOf(name);
     $('#btn-back').disabled = idx === 0;
@@ -1679,20 +1680,22 @@
     if (state.mode === 'tubing') { n = state.parts.length + ' face' + (state.parts.length === 1 ? '' : 's'); }
     else { n = resp.parts ? (resp.parts.length + ' part(s)') : '1 part'; }
     $('#preview-stats').textContent = [n, t].filter(Boolean).join(' · ');
-    $('#btn-do').disabled = !resp.filename;
+    $('#btn-do').disabled = !(resp.filename || resp.draft_token);
+    if (resp.draft_token) $('#btn-do').textContent = 'Download Draft';
     const summary = $('#cut-checks'), check = resp.preflight;
     summary.replaceChildren();
     if (check) {
       const [left,right,bottom,top] = check.margins;
       const mode = check.manual_tool ? 'Single tool · Load ' : 'Tool changes · ';
       summary.textContent = mode + check.tools.join(', ') +
-        ' · Z ' + check.z_min + ' to ' + check.z_max + ' in';
+        ' · Z range ' + check.z_min + ' to ' + check.z_max + ' in (0 = spoilboard)';
       if (check.margins.some(Boolean)) summary.append(
         '\nAllow extra XY space beyond stock (in) · Left ' + left + ' · Right ' + right +
         ' · Bottom ' + bottom + ' · Top ' + top);
       const note = document.createElement('div');
       note.className = 'hold';
-      note.textContent = check.blocked.length ? 'Preview only · ' + check.blocked.join('\n') :
+      note.textContent = resp.draft_token ? 'Simulation only · Verify machine setup in Settings before cutting.' :
+        check.blocked.length ? 'Preview only · ' + (check.violations || check.blocked).join('\n') :
         'Verify G54, wasteboard zero, tool length, travel and clamp clearance before running.';
       summary.append(note);
 
@@ -1776,6 +1779,7 @@
 
   function performAction(a) {
     var resp = state.lastResponse;
+    if (resp?.draft_token) return downloadChecked(resp.draft_token);
     if (!resp || !resp.filename) return;  // not generated yet
     if (a === 'drive') driveSave(resp.filename);
     else if (resp.preflight) downloadChecked(resp.filename);
@@ -2201,6 +2205,32 @@
   }
 
   var machineRevision, machineRequest = 0;
+  async function refreshReceiver() {
+    const panel = $('#receiver-settings'), status = $('#receiver-status');
+    try {
+      const res = await fetch('/api/cnc/status', {cache:'no-store'});
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      panel.hidden = false;
+      status.textContent = !data.paired ? 'Not paired' : data.online ? 'Online' : 'Paired · Offline';
+      $('#cnc-admin').hidden = !data.staff;
+      $('#cnc-revoke').disabled = !data.paired;
+      for (const action of ['pair','revoke']) $('#cnc-'+action).onclick = async () => {
+        if (data.paired && !confirm(action === 'pair' ?
+          'Pairing a new receiver will replace the current one and transfer pending jobs.' :
+          'Disconnect the receiver? Pending jobs will remain queued.')) return;
+        const output = $('#cnc-code');
+        try {
+          const response = await fetch('/api/cnc/'+action,{method:'POST'});
+          if (!response.ok) throw new Error();
+          const result = await response.json();
+          output.textContent = result.code || 'Receiver disconnected.';
+          await refreshReceiver();
+        } catch { output.textContent = 'Could not update receiver access. Try again.'; }
+      };
+    } catch { panel.hidden = true; }
+  }
+
   async function loadMachine(update) {
     const token = ++machineRequest;
     const form = $('#machine-form'), status = $('#machine-status');

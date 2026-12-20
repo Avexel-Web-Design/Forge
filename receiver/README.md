@@ -11,8 +11,7 @@ It has no machine connection.
    Look for a blue target in the tray, including the hidden icons area.
    Start at sign-in is enabled on first launch. Toggle it in the tray menu.
 2. On the laptop, sign in to https://forge.frc7790.com as a captain, mentor
-   or coach. Open a saved project in Preview. Expand **AltMill → Delivery
-   history**, select **Pair receiver** and copy just the code.
+   or coach. Open **Machine settings → AltMill receiver**, select **Pair receiver** and copy just the code.
 3. Within five minutes click the tray icon and select **Pair from clipboard**.
    The receiver stores its credential in Windows Credential Manager. Wait for
    **Online** in Preview. Pairing replaces the previous receiver for the team.
@@ -49,7 +48,7 @@ character substitutions. Check Windows notifications for skipped renames
 and resolve them manually. Renames never merge folders. Deleting a folder
 in CAM does not delete laptop files.
 
-To disconnect, select **Revoke access** in the same Preview panel.
+To disconnect, select **Revoke access** in Machine settings.
 Pending jobs remain for the next paired laptop. To remove the app, disable
 **Start at sign-in**, choose **Exit**, and delete the extracted executable.
 Remove the com.frc7790.BaywatchReceiver credential if still present.

@@ -35,7 +35,7 @@ It still starts the spindle and moves the machine. Jobs using multiple tools
 require a commissioned changer. Leave the ATC verification box off until tested.
 
 In Settings, enter measured XY travel and usable Z above the wasteboard for
-each installed tool. A zero Z value keeps that tool in preview only. Recheck
+each installed tool. A zero Z value limits downloads to simulation drafts. Recheck
 the limits when tool length, workholding or the spoilboard changes. The numeric
 input ranges are software bounds, not ratings for the spindle or cutter.
 
@@ -43,6 +43,11 @@ Review RPM, plunge feed and endmill cutting and ramp feeds for each material
 and tool before marking it reviewed for testing. The initial values are the
 draft material presets. Positioning and approach feeds still use the machine
 profile. Changing team settings invalidates existing flat-sheet download links.
+
+Unverified tool changes, tool heights or material presets allow a simulation
+draft download only. These files contain executable G-code. Do not run them.
+Send to CNC requires verification. Motion violations block both downloads and
+delivery. Pair and revoke the receiver under Machine settings.
 
 Preview checks generated moves including the cutter radius, arc extrema, Z
 travel and wasteboard depth. Extra margins are relative to the stock edges.

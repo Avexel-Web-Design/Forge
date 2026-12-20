@@ -160,6 +160,16 @@
             <section class="step" data-step="settings" hidden>
                 <h2>Machine settings</h2>
                 <p class="hint">AltMill MK2 4×4 · Shared by the entire team. Changes apply to newly generated programs.</p>
+                <section id="receiver-settings" hidden>
+                    <h3>AltMill receiver</h3>
+                    <p id="receiver-status" class="hint" role="status"></p>
+                    <div id="cnc-admin" hidden>
+                        <button type="button" class="btn small" id="cnc-pair">Pair receiver</button>
+                        <button type="button" class="btn small" id="cnc-revoke">Revoke access</button>
+                        <p class="hint">Copy the code and choose Pair from clipboard on the laptop within five minutes.</p>
+                        <p id="cnc-code"></p>
+                    </div>
+                </section>
                 <form id="machine-form" novalidate>
                     <fieldset disabled>
                         <legend>Through cuts</legend>
@@ -230,12 +240,6 @@
                 </div>
                 <details id="cnc" hidden>
                     <summary>AltMill · <span id="cnc-state">Connecting…</span> · Delivery history</summary>
-                    <div id="cnc-admin" hidden>
-                        <button type="button" class="btn small" id="cnc-pair">Pair receiver</button>
-                        <button type="button" class="btn small" id="cnc-revoke">Revoke access</button>
-                        <p class="hint">Copy the code and choose Pair from clipboard on the laptop within five minutes.</p>
-                        <p id="cnc-code"></p>
-                    </div>
                     <ol id="cnc-history"></ol>
                 </details>
                 <div id="cnc-message" class="hint" role="status"></div>
@@ -348,7 +352,7 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='forgebar1') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='forgebar1') }}"></script>
+    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='receiver3') }}"></script>{% endif %}
+    <script src="{{ url_for('static', filename='wizard.js', v='receiver3') }}"></script>
 </body>
 </html>

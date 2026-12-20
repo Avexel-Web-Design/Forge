@@ -320,9 +320,13 @@ try {
     await page.waitForSelector('#cut-checks .hold');
     assert.match(await page.innerText('#cut-checks'), /Single tool/);
     assert.doesNotMatch(program.gcode, /^M6/m);
-    assert.ok(await page.isDisabled('#btn-do'));
+    assert.ok(await page.isEnabled('#btn-do'));
     assert.equal(program.filename, null);
-    assert.match(await page.innerText('#cut-checks'), /usable Z/);
+    assert.doesNotMatch(await page.innerText('#cut-checks'), /usable Z/);
+    assert.ok(await page.isDisabled('#cnc-send'));
+    const pendingDraft = page.waitForEvent('download');
+    await page.click('#btn-do');
+    assert.match((await pendingDraft).suggestedFilename(), /^SIMULATION-ONLY-/);
     assert.equal(await page.textContent('#preview-errors'), '');
     assert.equal(await page.locator('#wiz-summary, .step p[role="alert"], #f-tool').count(), 0);
     await page.evaluate(() => {
@@ -367,7 +371,7 @@ try {
     await slider.press('ArrowRight');
     assert.equal(await slider.inputValue(), '1');
     await page.click('#reset-view');
-    assert.ok(await page.isDisabled('#btn-do'));
+    assert.ok(await page.isEnabled('#btn-do'));
     await check('preview');
     await page.click('#btn-back');
     await check('toolpaths');

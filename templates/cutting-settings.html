@@ -1,6 +1,6 @@
 <fieldset disabled>
     <legend>Machine limits</legend>
-    <p class="hint">Enter usable travel in inches. Measure Z above the wasteboard with each bit installed. Zero means unverified and blocks downloads for that bit.</p>
+    <p class="hint">Enter usable travel in inches. Measure Z above the wasteboard with each bit installed. Zero means unverified and limits downloads to simulation drafts for that bit.</p>
     <div class="cut-fields">
         {% for axis in ['x','y'] %}
         <label>{{ axis|upper }} travel<input name="travel_{{ axis }}" type="number" min="0.0001" max="49" step="0.0001" required></label>

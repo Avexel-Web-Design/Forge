@@ -322,7 +322,6 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
           paired = status.paired;
           panel.hidden = false;
           $('cnc-state').textContent = !paired ? 'Not paired' : status.online ? 'Online' : 'Offline · sends will queue';
-          $('cnc-admin').hidden = !status.staff;
           $('cnc-history').replaceChildren(...status.jobs.map(job => {
             const item = document.createElement('li');
             const label = (job.folder ? job.folder+' / ' : '')+job.name.slice(0,-3)+'-'+job.id.slice(0,8)+'.nc';
@@ -341,14 +340,6 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
           polling = false;
         }
       }
-      for (const action of ['pair','revoke']) $('cnc-'+action).onclick = async () => {
-        if (paired && !confirm(action==='pair' ? 'Pairing a new receiver will replace the current one and transfer pending jobs.' : 'Disconnect the receiver? Pending jobs will remain queued.')) return;
-        try {
-          const result = await post(action);
-          $('cnc-code').textContent = result.code ? result.code : 'Receiver disconnected.';
-          await refresh();
-        } catch (error) { $('cnc-code').textContent = error.message; }
-      };
       send.onclick = async () => {
         const response = preview();
         if (send.disabled || !response?.filename) return;
