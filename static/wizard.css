@@ -476,7 +476,6 @@ input { accent-color: var(--accent); }
 }
 #all-projects { display: inline-flex; align-items: center; gap: 12px; color: white; text-decoration: none; }
 .forge-brand { font: 700 14px/1 "Space Grotesk", sans-serif; letter-spacing: .025em; }
-.forge-brand > span { color: #ff6b00; }
 .forge-brand small {
   display: block; margin-top: 4px; color: #858585;
   font: 400 11px/1 ui-monospace, "Liberation Mono", monospace; letter-spacing: .18em;
