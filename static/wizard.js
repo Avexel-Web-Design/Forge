@@ -33,8 +33,7 @@
     tubeHeight_text: '1"',
     squareEnd: false,
     cutToLength: false,
-    // The machine envelope is a read-only constraint; the parts' combined bounding box
-    // is the stock (G54 origin = its lower-left).
+    stock: {custom: false, width: null, height: null},
     machine: { width: CFG.bed.width || 24, height: CFG.bed.height || 24, name: CFG.machineName || 'Machine' },
     parts: [],            // {id,name,width,height,outline,holes,inner,file,cx,cy,rotation,flipped}
     selectedIds: [],
@@ -238,8 +237,7 @@
     return min;
   }
 
-  // Combined footprint of a set of parts (all parts by default). This is the stock;
-  // its lower-left is the G54 origin. Returns null when empty.
+  // Combined footprint of a set of parts (all parts by default).
   function combinedBBox(parts) {
     parts = parts || state.parts;
     if (!parts.length) return null;
@@ -250,6 +248,13 @@
       if (f.maxX > maxX) maxX = f.maxX; if (f.maxY > maxY) maxY = f.maxY;
     });
     return { minX: minX, minY: minY, maxX: maxX, maxY: maxY, w: maxX - minX, h: maxY - minY };
+  }
+
+  // Custom sheets keep a fixed lower-left origin when the parts move.
+  function stockBounds() {
+    if (!state.stock.custom) return combinedBBox();
+    const {width, height} = state.stock;
+    return {minX: 0, minY: 0, maxX: width, maxY: height, w: width, h: height};
   }
 
   function isSelected(id) { return state.selectedIds.indexOf(id) >= 0; }
@@ -290,7 +295,13 @@
     if (conflicts) {
       msgs.push(conflicts + ' highlighted parts overlap or are too close.');
     }
-    return { bad: bad, msgs: msgs, tooBig: tooBig, bbox: bbox };
+    if (state.stock.custom) {
+      const outside = items.filter(({box}) => box.minX < -1e-6 || box.minY < -1e-6 ||
+        box.maxX > state.stock.width + 1e-6 || box.maxY > state.stock.height + 1e-6);
+      for (const item of outside) bad[item.id] = true;
+      if (outside.length) msgs.push('Move the highlighted parts inside the stock or increase the stock size.');
+    }
+    return { bad: bad, msgs: msgs, tooBig: tooBig, bbox: stockBounds() };
   }
 
   /* ------------------------------------------------------------ step nav */
@@ -371,6 +382,7 @@
 
   function canLeave(name) {
     if (name === 'toolpaths') return validateCuts();
+    if (name === 'setup' && !validateStock()) return false;
     if (name === 'setup' && state.parts.length === 0) {
       showStepError('setup', state.source === 'upload'
         ? 'Upload at least one DXF before continuing.'
@@ -420,6 +432,31 @@
     button.setAttribute('aria-label', metric ? 'Millimeters, switch to inches' : 'Inches, switch to millimeters');
   }
 
+  const stockAxes = ['width', 'height'];
+  function validateStock() {
+    const {width, height, custom} = state.stock;
+    let error = '';
+    if (custom && (!width || !height)) error = 'Enter a positive width and height.';
+    else if (custom && (width > state.machine.width || height > state.machine.height)) {
+      const factor = state.thicknessUnit === 'mm' ? 25.4 : 1;
+      error = 'Maximum stock size is ' + +(state.machine.width * factor).toFixed(3) + ' × ' +
+        +(state.machine.height * factor).toFixed(3) + ' ' + state.thicknessUnit + '.';
+    }
+    $('#stock-errors').textContent = error;
+    if (error) $('#stock-errors').scrollIntoView({block: 'nearest'});
+    return !error;
+  }
+
+  function renderStock() {
+    const factor = state.thicknessUnit === 'mm' ? 25.4 : 1;
+    for (const axis of stockAxes) {
+      const input = $('#stock-' + axis);
+      if (state.stock[axis]) input.value = Number((state.stock[axis] * factor).toFixed(8));
+    }
+    $('#stock-unit').textContent = state.thicknessUnit;
+    $('#stock-unit').setAttribute('aria-label', $('#thickness-unit').getAttribute('aria-label'));
+  }
+
   function bindSetup() {
     var machineSel = $('#f-machine');
     if (machineSel) {
@@ -442,11 +479,35 @@
       if (inches) state.thickness = inches;
     });
     thickness.addEventListener('blur', renderThickness);
-    $('#thickness-unit').addEventListener('click', function () {
+    function toggleUnits() {
       state.thicknessUnit = state.thicknessUnit === 'in' ? 'mm' : 'in';
       renderThickness();
-    });
+      renderStock();
+      if ($('#stock-errors').textContent) validateStock();
+    }
+    $('#thickness-unit').onclick = $('#stock-unit').onclick = toggleUnits;
     renderThickness();
+    renderStock();
+    function setStockMode(custom) {
+      state.stock.custom = custom;
+      $('#stock-fit').setAttribute('aria-pressed', String(!custom));
+      $('#stock-custom').setAttribute('aria-pressed', String(custom));
+      $('#stock-dimensions').hidden = !custom;
+      $('#stock-errors').textContent = '';
+      if (custom) $('#stock-width').focus();
+    }
+    $('#stock-fit').onclick = () => setStockMode(false);
+    $('#stock-custom').onclick = () => setStockMode(true);
+    for (const axis of stockAxes) {
+      const input = $('#stock-' + axis);
+      input.oninput = () => {
+        const value = parseLength(input.value, state.thicknessUnit);
+        state.stock[axis] = value;
+        input.classList.toggle('invalid', !value || value > state.machine[axis]);
+        $('#stock-errors').textContent = '';
+      };
+      input.onblur = renderStock;
+    }
     $('#f-material').addEventListener('change', function (event) {
       if (state.mode !== 'tubing') state.material = event.target.value;
     });
@@ -702,6 +763,15 @@
       canvas.height = canvas.clientHeight;
     }
     var bb = combinedBBox();
+    if (state.stock.custom && bb) {
+      // Include misplaced parts so they can be dragged back onto the sheet.
+      bb.minX = Math.min(bb.minX, 0);
+      bb.minY = Math.min(bb.minY, 0);
+      bb.maxX = Math.max(bb.maxX, state.stock.width);
+      bb.maxY = Math.max(bb.maxY, state.stock.height);
+      bb.w = bb.maxX - bb.minX;
+      bb.h = bb.maxY - bb.minY;
+    }
     var w = bb ? Math.max(bb.w, 0.001) : 10;
     var h = bb ? Math.max(bb.h, 0.001) : 10;
     canvasState.wcx = bb ? (bb.minX + bb.maxX) / 2 : 0;
@@ -764,7 +834,7 @@
       ok: cssVar('--ok') || '#fff',
     };
 
-    // Stock = combined bounding box (dotted). Red if it exceeds the machine. The G54
+    // Dotted stock outline. Red if it exceeds the machine. The G54
     // origin marker sits at its lower-left.
     var bb = v.bbox;
     if (bb) {
@@ -850,11 +920,13 @@
       ctx.restore();
     }
 
-    // Combined size readout, upper-right.
+    // Sheet dimensions in the current display units.
     ctx.save();
     ctx.textAlign = 'right'; ctx.font = '12px sans-serif';
     ctx.fillStyle = v.tooBig ? col.danger : col.muted;
-    ctx.fillText(bb ? (bb.w.toFixed(2) + '" x ' + bb.h.toFixed(2) + '"') : 'no parts', canvas.width - 8, 16);
+    const factor = state.thicknessUnit === 'mm' ? 25.4 : 1;
+    ctx.fillText(bb ? (bb.w * factor).toFixed(2) + ' × ' + (bb.h * factor).toFixed(2) + ' ' +
+      state.thicknessUnit : 'no parts', canvas.width - 8, 16);
     ctx.restore();
   }
 
@@ -967,6 +1039,10 @@
       // flip doesn't leave them spread apart, then refit the view to the tidy bbox.
       if (canvasState.action && canvasState.action.type === 'rotate' && state.mode === 'tubing') {
         restackTubeParts();
+        refitView();
+        drawLayout();
+      }
+      if (canvasState.action && state.stock.custom) {
         refitView();
         drawLayout();
       }
@@ -1277,13 +1353,11 @@
 
   function generateJob() {
     var fd = new FormData();
-    // The parts' combined bounding box is the stock; its lower-left is the G54 origin,
-    // so placements are normalized relative to it.
-    var bb = combinedBBox() || { minX: 0, minY: 0, w: 0, h: 0 };
+    var bb = stockBounds();
     var job = {
       material: state.material, tool_diameter: state.tool_diameter, machine_id: state.machine_id,
       thickness: state.thickness, tab_spacing: state.tab_spacing,
-      stock: { width: bb.w, height: bb.h },
+      stock: { custom: state.stock.custom, width: bb.w, height: bb.h },
       name: jobFilename(), parts: [],
     };
     state.parts.forEach(function (p, i) {
@@ -1515,7 +1589,7 @@
     feature.tool = op === 'hole' ? holeTool : op === 'none' ? null : lastMill;
   }
 
-  function renderToolpaths(part = activePart, group = null) {
+  function renderToolpaths(part = activePart, group = null, pinned = null) {
     activePart = state.parts.includes(part) ? part : state.parts[0];
     part = activePart;
     const picker = $('#part-picker'), drawing = $('#feature-drawing'), list = $('#feature-list');
@@ -1597,18 +1671,40 @@
         } else bore.remove();
       }
       shape.onclick = () => {
-        if (group) renderToolpaths(part);
-        const row = list.children[index];
-        row.scrollIntoView({block: 'nearest'});
-        row.querySelector('[aria-pressed=true]').focus({preventScroll: true});
+        if (group) return renderToolpaths(part, null, index);
+        pin(index);
       };
       paint();
       highlight(group === feature.operation);
-      return {feature, label, highlight, paint};
+      return {feature, index, label, highlight, paint};
     });
     drawing.append(markers);
 
-    let active;
+    let active = null;
+    function displaySelection(index) {
+      if (active !== null) {
+        views[active].highlight(false);
+        list.children[active].classList.remove('selected');
+      }
+      active = index;
+      if (index !== null) {
+        views[index].highlight(true);
+        list.children[index].classList.add('selected');
+      }
+    }
+    function pin(index) {
+      pinned = index;
+      const row = list.children[index];
+      row.scrollIntoView({block: 'nearest'});
+      row.querySelector('[aria-pressed=true]').focus({preventScroll: true});
+      displaySelection(index);
+    }
+    drawing.onclick = event => {
+      if (event.target !== drawing) return;
+      if (group) return renderToolpaths(part);
+      pinned = null;
+      displaySelection(null);
+    };
     function editor(targets) {
       const first = targets[0].feature;
       const noun = group && (targets.length === 1 ? group : groups.get(group).textContent.toLowerCase());
@@ -1625,12 +1721,14 @@
         done.onclick = () => renderToolpaths(part);
         row.firstChild.append(done);
       } else {
-        row.onfocusin = row.onpointerenter = row.onclick = () => {
-          if (active) active.highlight(false);
-          active = targets[0];
-          active.highlight(true);
-          list.querySelector('.selected')?.classList.remove('selected');
-          row.classList.add('selected');
+        const index = targets[0].index;
+        row.onpointerenter = () => displaySelection(index);
+        row.onpointerleave = () => displaySelection(pinned);
+        row.onfocusin = e => {
+          if (e.target.matches(':focus-visible')) displaySelection(index);
+        };
+        row.onfocusout = e => {
+          if (!row.contains(e.relatedTarget) && !row.matches(':hover')) displaySelection(pinned);
         };
       }
       function shared(key) {
@@ -1715,6 +1813,7 @@
     }
     if (group) editor(views.filter(v => v.feature.operation === group));
     else views.forEach(view => editor([view]));
+    if (pinned !== null) pin(pinned);
     count();
   }
 

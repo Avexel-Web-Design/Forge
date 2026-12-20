@@ -209,19 +209,19 @@
 
     var tc = this._themeColors();
     this.scene.background = new THREE.Color(tc.bg);
-    var maxDim = Math.max(maxX, maxY, maxZ);
-    var gridSize = Math.max(maxX * 1.3, maxY * 1.3, 15);
+    // Stock box. Prefer explicit stock dims (multi-part sheet); fall back to toolpath extents.
+    var stockW = opts.stockWidth || (maxX - minX);
+    var stockD = opts.stockDepth || (maxY - minY);
+    var stockH = opts.stockHeight || 0.25;
+    var maxDim = Math.max(stockW, stockD, maxX, maxY, maxZ);
+    var gridSize = Math.max(maxDim * 1.3, 15);
     var grid = new THREE.GridHelper(gridSize, Math.ceil(gridSize), tc.grid1, tc.grid2);
-    grid.position.set(gridSize / 3, 0, -gridSize / 3);
+    grid.position.set(stockW / 2, 0, -stockD / 2);
     this.scene.add(grid);
     this._addAxes(Math.max(maxDim, 5) * 0.6);
     var ms = Math.max(0.15, maxDim * 0.02);
     this.scene.add(new THREE.Mesh(new THREE.SphereGeometry(ms, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff })));
 
-    // Stock box. Prefer explicit stock dims (multi-part sheet); fall back to toolpath extents.
-    var stockW = opts.stockWidth || (maxX - minX);
-    var stockD = opts.stockDepth || (maxY - minY);
-    var stockH = opts.stockHeight || 0.25;
     this.stockHeight = stockH;
     var stockGeo = new THREE.BoxGeometry(stockW, stockH, stockD);
     var stockMat = new THREE.MeshStandardMaterial({
@@ -264,14 +264,16 @@
 
     this._update(0);
 
-    // Camera.
-    var viewDist = Math.max(maxX, maxY, maxZ) * 2 || 10;
-    this.camera.position.set(viewDist * 0.7, viewDist * 0.7, viewDist * 0.7);
+    // Frame the whole sheet even when the moves occupy only one corner.
+    this._resize();
+    var halfFov = Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * Math.min(1, this.camera.aspect));
+    var radius = Math.hypot(stockW, stockD, stockH) / 2;
+    var offset = radius * 1.1 / (Math.sqrt(3) * Math.sin(halfFov));
+    this.optimalLook = { x: stockW / 2, y: stockH / 2, z: -stockD / 2 };
+    this.camera.position.set(stockW / 2 + offset, stockH / 2 + offset, -stockD / 2 + offset);
     this.optimalCam = { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z };
-    this.optimalLook = { x: maxX / 3, y: maxZ / 3, z: -maxY / 3 };
     this.controls.target.set(this.optimalLook.x, this.optimalLook.y, this.optimalLook.z);
     this.controls.update();
-    this._resize();
   };
 
   /* ---------------------------------------------------------- playback */

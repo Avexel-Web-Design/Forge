@@ -143,3 +143,26 @@ def test_different_tools_and_order(client):
     assert re.findall(r'^M6 T(\d+)', code, re.M) == ['2', '3', '1']
     assert 'PERIMETER WITH TABS' in code.split('M6 T1')[1]
     assert 'G0 X6.5000 Y2.0000' in code
+
+
+def stock_job(client, width=18, height=12, x=2, y=3, rotation=0):
+    part = dict(file_index=0, place_x=x, place_y=y, rotation=rotation)
+    job = dict(parts=[part], thickness=.25, tool_diameter=.25,
+               stock=dict(custom=True, width=width, height=height))
+    return client.post('/process-job', data={'job': json.dumps(job), 'file_0': coupon()})
+
+
+def test_custom_sheet_origin(client):
+    response = stock_job(client)
+    assert response.status_code == 200, response.json
+    assert response.json['stock'] == {'width': 18, 'height': 12}
+    assert 'G0 X3.0000 Y4.0000' in response.json['gcode']
+    assert stock_job(client, width=10, height=7).status_code == 200
+
+
+@pytest.mark.parametrize('changes', [dict(width=0), dict(width=50), dict(height=-1),
+                                    dict(height=None), dict(width='12'), dict(x=-1),
+                                    dict(y=-1), dict(x=11), dict(y=9),
+                                    dict(height=7, rotation=90)])
+def test_custom_sheet_limits(client, changes):
+    assert stock_job(client, **changes).status_code == 400

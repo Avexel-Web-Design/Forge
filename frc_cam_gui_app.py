@@ -1058,7 +1058,7 @@ def process_job():
     Request (multipart/form-data):
       - file_0, file_1, ... : one DXF per distinct part
       - job : JSON {material, tool_diameter, thickness, tab_spacing, machine_id,
-                    stock:{width,height}, name,
+                    stock:{custom,width,height}, name,
                     parts:[{file_index, name, place_x, place_y, rotation}]}
       - timestamp : client-local timestamp string
 
@@ -1098,9 +1098,9 @@ def process_job():
                        for k in ('place_x', 'place_y', 'rotation'))):
             return jsonify(error='Invalid AltMill job settings'), 400
 
-        # Stock size (and G54 origin) are derived server-side from the placed parts'
-        # combined bounding box; the client's stock field is advisory only. This avoids
-        # a client/server bbox mismatch flagging a part as "outside" its own stock.
+        stock = job.get('stock', {})
+        if not isinstance(stock, dict) or type(stock.get('custom', False)) is not bool:
+            return jsonify(error='Invalid stock specification.'), 400
 
         # Save each uploaded DXF to a distinct path so parts don't clobber each other.
         job_dir = tempfile.mkdtemp(prefix='job_', dir=UPLOAD_FOLDER)
@@ -1170,17 +1170,27 @@ def process_job():
         if gen_errors:
             return jsonify({'success': False, 'part_errors': gen_errors}), 400
 
-        # Stock = the parts' combined bounding box (server-authoritative).
+        layout_errors = validate_job_layout(placed, machine_x, machine_y, min_gap=tool_diameter)
         boxes = [p['bbox'] for p in placed if p.get('bbox')]
-        if boxes:
+        if stock.get('custom'):
+            stock_w, stock_h = stock.get('width'), stock.get('height')
+            if any(type(size) not in (int, float) or not 0 < size <= limit
+                   for size, limit in ((stock_w, machine_x), (stock_h, machine_y))):
+                return jsonify(error='Stock dimensions must be positive and fit the machine.'), 400
+            for i, part in enumerate(placed):
+                if not part['bbox']:
+                    continue
+                x0, y0, x1, y1 = part['bbox']
+                # Layout outlines are rounded to four decimal places at import.
+                if min(x0, y0, stock_w - x1, stock_h - y1) < -.0001:
+                    layout_errors.append({'part_index': i, 'name': part['name'],
+                                          'error': 'Part extends outside the custom stock.'})
+        elif boxes:
+            # Automatic stock uses the actual transformed geometry.
             stock_w = max(b[2] for b in boxes) - min(b[0] for b in boxes)
             stock_h = max(b[3] for b in boxes) - min(b[1] for b in boxes)
         else:
             stock_w = stock_h = 0.0
-
-        # Validate before the expensive body generation: the combined bbox must fit the
-        # machine, and parts must not overlap (kerf = tool diameter).
-        layout_errors = validate_job_layout(placed, machine_x, machine_y, min_gap=tool_diameter)
         if layout_errors:
             log(f"[JOB] layout invalid: {layout_errors}")
             return jsonify({'success': False, 'part_errors': layout_errors}), 400

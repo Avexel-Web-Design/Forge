@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='groups1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='sheet1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -62,6 +62,24 @@
                 <p class="hint" id="thickness-derived" style="display:none">
                     Thickness is derived from the CAD part in 2.5D mode.
                 </p>
+
+                <div class="field" id="stock-field">
+                    <span>Stock size</span>
+                    <div id="stock-mode" role="group" aria-label="Stock size">
+                        <button class="btn" type="button" aria-pressed="true" id="stock-fit">Fit to parts</button>
+                        <button class="btn" type="button" aria-pressed="false" id="stock-custom">Custom</button>
+                    </div>
+                    <div id="stock-dimensions" hidden>
+                        <label class="field"><span>Width (X)</span>
+                            <input id="stock-width" type="text" autocomplete="off" spellcheck="false">
+                        </label>
+                        <label class="field"><span>Height (Y)</span>
+                            <input id="stock-height" type="text" autocomplete="off" spellcheck="false">
+                        </label>
+                        <button type="button" class="btn" id="stock-unit">in</button>
+                    </div>
+                    <div class="errors" id="stock-errors" role="alert"></div>
+                </div>
 
                 <!-- Tubing-only settings (shown when mode = tubing). -->
                 <div id="tube-fields" hidden>
@@ -292,10 +310,10 @@
     {% endif %}
     <script src="{{ url_for('static', filename='vendor/three/three.min.js') }}"></script>
     <script src="{{ url_for('static', filename='vendor/three/OrbitControls.js') }}"></script>
-    <script src="{{ url_for('static', filename='gcode_viewer.js', v='player1') }}"></script>
+    <script src="{{ url_for('static', filename='gcode_viewer.js', v='sheet1') }}"></script>
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='groups1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='sheet1') }}"></script>
 </body>
 </html>
