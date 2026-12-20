@@ -1598,7 +1598,7 @@
     var job = {
       material: state.material, tool_diameter: state.tool_diameter, machine_id: state.machine_id,
       thickness: state.thickness, tab_spacing: state.tab_spacing,
-      tool_order: $('#tool-order').value.split(','),
+      tool_order: toolOrder,
       origin: state.origin,
       stock: { custom: state.stock.custom, width: bb.w, height: bb.h },
       name: jobFilename(), parts: [],
@@ -1836,6 +1836,62 @@
     feature.tool = op === 'hole' ? holeTool : op === 'none' ? null : lastMill;
   }
 
+  const toolOrder = ['main', 'detail', 'drill'];
+  const toolLabels = {main: '¼″', detail: '⅛″', drill: '.201″ drill'};
+
+  function renderToolOrder() {
+    const row = $('#tool-order');
+    const used = new Set(state.parts.flatMap(p => p.features.filter(f => f.operation !== 'none').map(f => f.tool)));
+    const visible = toolOrder.filter(t => used.has(t));
+    if (row.dataset.order === visible.join()) return;
+    row.dataset.order = visible.join();
+    row.replaceChildren();
+    row.parentElement.style.visibility = visible.length ? '' : 'hidden';
+    for (const tool of visible) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.dataset.tool = tool;
+      chip.textContent = toolLabels[tool];
+      chip.setAttribute('aria-label', toolLabels[tool] + ', ' + (visible.indexOf(tool) + 1) + ' of ' + visible.length + '. Use left or right to reorder.');
+      row.append(chip);
+      if (visible.length === 1) { chip.disabled = true; continue; }
+      function move(index) {
+        if (index < 0 || index >= visible.length) return;
+        const target = toolOrder.indexOf(visible[index]);
+        toolOrder.splice(toolOrder.indexOf(tool), 1);
+        toolOrder.splice(target, 0, tool);
+        renderToolOrder();
+      }
+      chip.onkeydown = e => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        move(visible.indexOf(tool) + (e.key === 'ArrowLeft' ? -1 : 1));
+        row.querySelector('[data-tool="' + tool + '"]').focus();
+      };
+      chip.onpointerdown = e => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        chip.setPointerCapture(e.pointerId);
+        chip.classList.add('dragging');
+        const centers = Array.from(row.children, el => {
+          const rect = el.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        });
+        chip.onpointermove = event => {
+          chip.style.transform = 'translateX(' + (event.clientX - e.clientX) + 'px)';
+        };
+        chip.onpointerup = event => {
+          const distances = centers.map(x => Math.abs(event.clientX - x));
+          move(distances.indexOf(Math.min(...distances)));
+        };
+        chip.onlostpointercapture = () => {
+          chip.classList.remove('dragging');
+          chip.style.transform = '';
+          chip.onpointermove = chip.onpointerup = null;
+        };
+      };
+    }
+  }
+
   function renderToolpaths(part = activePart, group = null, selected = new Set()) {
     activePart = state.parts.includes(part) ? part : state.parts[0];
     part = activePart;
@@ -1869,6 +1925,7 @@
       groups.set(op, el);
     }
     function count() {
+      renderToolOrder();
       const n = part.features.filter(f => f.operation !== 'none').length;
       $('#cut-count').textContent = selected.size > 1 ? selected.size + ' selected' :
         n + ' of ' + part.features.length + ' assigned';
@@ -2009,6 +2066,7 @@
         return [...selected].map(i => views[i]);
       }
       function updatePeers() {
+        renderToolOrder();
         if (!group) {
           for (const view of editTargets()) {
             if (view !== targets[0]) view.sync();

@@ -542,11 +542,23 @@ input { accent-color: var(--accent); }
 #feature-drawing .enabled { stroke: white; }
 #feature-drawing > :is(.selected, :hover) { stroke: #ff6b00; stroke-width: 3; fill: #39200e; }
 .tool-sequence { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
-.tool-sequence select { flex: 1; min-width: 0; padding: 6px; }
-.tool-sequence span { color: var(--muted); }
-@media (max-width: 550px) {
+#tool-order { display: flex; flex: 1; gap: 5px; min-height: 34px; }
+#tool-order button {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  background: var(--panel-2); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 7px; padding: 4px 9px; font: inherit; touch-action: none;
+  cursor: grab; user-select: none; white-space: nowrap;
+}
+#tool-order button::before {
+  content: ""; width: 8px; height: 12px;
+  background: radial-gradient(circle, #aaa 1px, transparent 1.4px) 0 0 / 4px 4px;
+}
+#tool-order button.dragging { position: relative; z-index: 1; cursor: grabbing; border-color: var(--accent); }
+.tool-sequence span:last-child { color: var(--muted); }
+@media (max-width: 1000px) {
   .tool-sequence { font-size: 11px; gap: 4px; }
-  .tool-sequence select { font-size: 12px; }
+  #tool-order button { padding: 3px 5px; gap: 3px; }
+  .tool-sequence span:last-child { margin-left: auto; max-width: 62px; }
 }
 .cut-summary { margin-top: 12px; }
 #cut-count { margin-right: auto; font-size: 13px; }

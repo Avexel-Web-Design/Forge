@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='order1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='drag1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -133,17 +133,11 @@
                 <div class="planner">
                     <div class="feature-map">
                         <svg id="feature-drawing" aria-label="Part features"></svg>
-                        <label class="tool-sequence">Tool order
-                            <select id="tool-order">
-                                <option value="main,detail,drill">¼″ → ⅛″ → .201″ drill</option>
-                                <option value="main,drill,detail">¼″ → .201″ drill → ⅛″</option>
-                                <option value="detail,main,drill">⅛″ → ¼″ → .201″ drill</option>
-                                <option value="detail,drill,main">⅛″ → .201″ drill → ¼″</option>
-                                <option value="drill,main,detail">.201″ drill → ¼″ → ⅛″</option>
-                                <option value="drill,detail,main">.201″ drill → ⅛″ → ¼″</option>
-                            </select>
+                        <div class="tool-sequence">
+                            <span>Tool order</span>
+                            <div id="tool-order" role="group" aria-label="Tool order"></div>
                             <span>Perimeters last</span>
-                        </label>
+                        </div>
                         <div class="cut-summary">
                             <span id="cut-count"></span>
                             <button type="button" class="btn small" id="auto-cuts">Auto assign</button>
@@ -331,6 +325,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='order1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='drag1') }}"></script>
 </body>
 </html>

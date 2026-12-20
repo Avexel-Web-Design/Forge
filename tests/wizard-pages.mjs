@@ -227,10 +227,16 @@ try {
     const bores = page.locator('.bore-markers circle');
     assert.equal(await bores.count(), 2);
     assert.equal(await bores.first().evaluate(el => getComputedStyle(el).stroke), 'rgb(255, 255, 255)');
+    const order = page.locator('#tool-order button');
+    assert.equal(await order.count(), 2);
+    const movedTool = await order.last().getAttribute('data-tool');
+    await order.last().dragTo(order.first());
+    assert.equal(await order.first().getAttribute('data-tool'), movedTool);
     const selectGroup = name => page.getByRole('button', {name: 'Select all ' + name}).click();
     await selectGroup('holes');
     assert.equal(await page.locator('.bore-markers .selected').count(), 2);
     await page.locator('.tool-choice [value=detail]').click();
+    assert.equal(await page.locator('#tool-order [data-tool=drill]').count(), 0);
     await page.getByRole('button', {name:'Depth', exact:true}).click();
     await page.fill('.depth input:visible', '0.08');
     await page.getByText('Done', {exact:true}).click();
