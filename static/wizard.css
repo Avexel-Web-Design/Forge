@@ -543,8 +543,11 @@ input { accent-color: var(--accent); }
 #feature-drawing > :is(.selected, :hover) { stroke: #ff6b00; stroke-width: 3; fill: #39200e; }
 .cut-summary { margin-top: 12px; }
 #cut-count { margin-right: auto; font-size: 13px; }
-.feature-row { padding: 14px; border-bottom: 1px solid var(--line); }
+.feature-row { user-select: none; padding: 14px; border-bottom: 1px solid var(--line); }
 .feature-row.selected { background: var(--panel-2); }
+.feature-row .group-heading { cursor: pointer; }
+.feature-row.selected strong { color: var(--accent); }
+.feature-row button:disabled { opacity: .4; cursor: default; }
 .operation, .tool-choice, .depth { margin-top: 10px; }
 .depth input { width: 110px; padding: 6px 8px; font-size: 13px; }
 #machine-form { max-width: 760px; }
