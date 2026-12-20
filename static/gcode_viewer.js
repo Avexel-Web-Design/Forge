@@ -223,6 +223,7 @@
         bmax: { value: new THREE.Vector3(width - ox, height, oy) },
         texel: { value: new THREE.Vector2(1 / nx, 1 / ny) },
         cell: { value: Math.min(dx, dy) },
+        viewProjection: { value: new THREE.Matrix4() },
       },
       vertexShader: `
         varying vec3 wp;
@@ -236,6 +237,7 @@
         uniform float thickness, cell;
         uniform vec3 bmin, bmax;
         uniform vec2 texel;
+        uniform mat4 viewProjection;
         vec2 uvAt(vec3 p) {
           return vec2((p.x - bmin.x) / (bmax.x - bmin.x), (bmax.z - p.z) / (bmax.z - bmin.z));
         }
@@ -284,12 +286,15 @@
           float light = .55 + .45 * abs(dot(normal, normalize(vec3(.45, 1., .6))));
           vec3 color = mix(vec3(.24, .26, .29), vec3(.63, .65, .68), clamp(p.y / thickness, 0., 1.));
           gl_FragColor = vec4(color * light, 1.);
-          vec4 clip = projectionMatrix * viewMatrix * vec4(p, 1.);
+          vec4 clip = viewProjection * vec4(p, 1.);
           gl_FragDepthEXT = clamp(.5 * clip.z / clip.w + .5, 0., 1.);
         }`
     });
     const mesh = new THREE.Mesh(geo, material);
     mesh.frustumCulled = false;
+    mesh.onBeforeRender = (renderer, scene, camera) => {
+      material.uniforms.viewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    };
     let cursor = 0;
     function advance(index) {
       let dirty = false;
