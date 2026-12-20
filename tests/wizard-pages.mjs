@@ -46,7 +46,7 @@ try {
     await page.click('#add-project');
     await page.fill('#entry-name','Test plate');
     await page.click('#new-entry .primary');
-    await page.waitForSelector('#all-projects');
+    await page.waitForSelector('#wizard:visible');
     await check('setup');
     assert.equal(await page.locator('#stepbar, #wiz-header').count(), 0);
     await page.click('#machine-link');

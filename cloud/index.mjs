@@ -1,3 +1,4 @@
+import { library } from './library.mjs';
 import { enqueue } from './cnc.mjs';
 import { projectStore } from './projects.mjs';
 import { Container, getContainer } from "@cloudflare/containers";
@@ -27,7 +28,7 @@ export default {
     return gate(request, env, req => {
       if (url.pathname === '/api/cnc/send') return enqueue(req,origin,store);
       if (url.pathname.startsWith('/api/cnc/') || url.pathname.startsWith('/api/projects')) return store(req);
-      return origin(req);
+      return library(req) ?? origin(req);
     });
   }
 };

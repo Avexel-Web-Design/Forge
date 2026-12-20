@@ -46,7 +46,7 @@ html, body {
 #wizard {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--header-height));
   min-width: 300px;
 }
 
@@ -74,7 +74,7 @@ html, body {
 
 .step[hidden] { display: none; }
 .step h2:focus { outline: none; }
-body[data-source="upload"] #wizard { height: 100dvh; }
+body[data-source="upload"] #wizard { height: calc(100dvh - var(--header-height)); }
 body[data-source="upload"] #wiz-body {
   --gutter: clamp(16px, 3vw, 40px);
 }
@@ -467,22 +467,28 @@ input { accent-color: var(--accent); }
 #thickness-unit:is(:hover, :focus-visible) { color: var(--accent); }
 
 /* Page actions and cut planning */
-.step h2 { padding-right: 48px; min-height: 40px; }
-#machine-link {
-  position: absolute;
-  top: var(--gutter);
-  right: max(var(--gutter), (100% - var(--page-width, 1120px)) / 2);
-  width: 40px;
-  height: 40px;
-  z-index: 1;
-  border: 0;
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--ink);
-  cursor: pointer;
+:root { --header-height: 57px; }
+.forge-header {
+  position: sticky; top: 0; z-index: 20; height: var(--header-height);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px; background: rgb(0 0 0 / 90%); backdrop-filter: blur(24px);
+  border-bottom: 1px solid #242424;
 }
-#machine-link svg { display: block; margin: auto; }
-#machine-link:hover { background: var(--panel-2); }
+#all-projects { display: inline-flex; align-items: center; gap: 12px; color: white; text-decoration: none; }
+.forge-brand { font: 700 14px/1 "Space Grotesk", sans-serif; letter-spacing: .025em; }
+.forge-brand > span { color: #ff6b00; }
+.forge-brand small {
+  display: block; margin-top: 4px; color: #858585;
+  font: 400 11px/1 ui-monospace, "Liberation Mono", monospace; letter-spacing: .18em;
+}
+#machine-link { display: grid; place-items: center; color: white; width: 40px; height: 40px; margin-right: -9px; }
+#machine-link:is(:hover,[aria-current=page]) { color: var(--accent); }
+@media(max-width: 639px) { .forge-header { padding-inline: 16px; } }
+@media(max-height: 480px) {
+  :root { --header-height: 44px; }
+  #wizard[data-page] .step h2 { font-size: 20px; }
+  #wizard[data-page] #wiz-body { padding-block: 6px; }
+}
 #part-picker, .operation, .tool-choice:not([hidden]), .depth:not([hidden]), .cut-summary {
   display: flex;
   align-items: center;
@@ -665,10 +671,9 @@ input { accent-color: var(--accent); }
 #show-path[aria-pressed=true]::before { color: var(--accent); }
 
 #library { max-width: 1200px; margin: auto; padding: clamp(16px, 3vw, 40px); }
-#library h1 { font-size: clamp(24px, 3vw, 32px); margin: 0 auto 0 0; }
 #library a { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
 #library a:hover { color: var(--accent); }
-#library input, #library select, #project-tools :is(input,select) {
+#library input, #library select {
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
   padding: 9px 12px; font: inherit; color: var(--ink); min-width: 0; max-width: 100%;
 }
@@ -684,23 +689,10 @@ input { accent-color: var(--accent); }
 #library article a { font-size: 16px; font-weight: 600; flex: 1 1 190px; }
 #library small, #library-status, .version, #save-state { color: var(--muted); font-size: 13px; }
 .version { padding: 12px; background: var(--panel); margin-top: 6px; justify-content: space-between; }
-#project-tools { max-width: var(--page-width); width: 100%; margin: 0 auto 12px; padding-right: 46px; }
-#project-tools input { flex: 1; }
-#project-tools select { max-width: 28%; }
+#project-tools { max-width: var(--page-width); width: 100%; margin: 0 auto 12px; }
 #project-tools .btn[hidden] { display:none; }
 @media(max-width: 600px) {
   #library small { flex-basis: 100%; order: 2; }
-  #project-tools:not([hidden]) { gap: 4px; margin-bottom: 6px; font-size: 12px; }
-  #project-tools :is(input,select,.btn) { padding: 6px; }
-  #save-state { font-size: 11px; }
-}
-@media (max-height: 480px) and (min-width: 700px) {
-  #project-tools:not([hidden]) {
-    position: absolute; top: var(--gutter); right: calc(var(--gutter) + 46px);
-    width: 62%; padding: 0; gap: 5px; font-size: 12px; z-index: 2;
-  }
-  #project-tools :is(input,select,.btn) { padding: 4px 7px; }
-  #project-tools:has(#save-copy:not([hidden])) { position: static; width: 100%; }
 }
 #entry-folder:not([hidden]) {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;

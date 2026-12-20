@@ -5,27 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Forge · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='folderdelete2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='forgebar1') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
 </head>
 <body data-source="{{ source }}">
+    {% include 'forge-header.html' %}
     {% if source == 'upload' and request.path != '/settings' and request.args.get('project') %}
     {% include 'project-list.html' %}
     {% endif %}
     <div id="wizard"{% if (source == "onshape" and not authenticated) or (source == "upload" and request.path != "/settings" and request.args.get("project")) %} hidden{% endif %}>
         <main id="wiz-body">
-            <button type="button" id="machine-link" aria-label="Machine settings">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
-                    <path d="m10 2-.6 2.3-2 .9-2.1-1.1-2.5 3.7 1.8 1.8-.2 2.4-2 1.5 1.7 4.1 2.5-.3 1.8 1.5.2 2.4 4.4.8 1-2.3 2.2-.7 2.1 1.1 3-3.5-1.6-2 .3-2.3 2-1.5-1.6-4.2-2.5.2-1.8-1.5-.2-2.4Z"/>
-                    <circle cx="12" cy="12" r="3.5"/>
-                </svg>
-            </button>
-
             {% if source == 'upload' %}
             <div id="project-tools" hidden>
-                <button class="btn small" id="all-projects">Projects</button>
-                <input id="project-name" aria-label="Project name" maxlength="100">
-                <select id="project-folder" aria-label="Project folder"></select>
                 <span id="save-state" role="status"></span>
                 <button class="btn small" hidden id="save-copy">Save a copy</button>
                 <button class="btn small" hidden id="open-latest">Open latest</button>
@@ -357,7 +348,7 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='folderdelete2') }}"></script>{% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='forge1') }}"></script>
+    {% if source == 'upload' %}<script src="{{ url_for('static', filename='projects.js', v='forgebar1') }}"></script>{% endif %}
+    <script src="{{ url_for('static', filename='wizard.js', v='forgebar1') }}"></script>
 </body>
 </html>

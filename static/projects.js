@@ -27,10 +27,6 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     parent.append(el);
     return el;
   }
-  function options(select, folders, value) {
-    select.replaceChildren(new Option('No folder',''), ...folders.map(f => new Option(f,f)));
-    select.value = value || '';
-  }
   async function publish(key, revision, data, files = [], previousFolder) {
     const form = new FormData();
     form.set('revision',revision);
@@ -110,15 +106,17 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     }
     $('confirm-folder-delete').onclick = () => confirmFolderDelete(false);
     $('confirm-folder-delete-projects').onclick = () => confirmFolderDelete(true);
-    function create(kind) {
+    let editing;
+    function create(kind, project = null) {
+      editing = project;
       confirm.hidden = true;
       entry.hidden = false;
-      entry.querySelector('.primary').textContent = kind === 'Rename' ? 'Rename' : 'Create';
+      entry.querySelector('.primary').textContent = editing ? 'Save' : kind === 'Rename' ? 'Rename' : 'Create';
       entry.dataset.original = folder;
       entry.dataset.kind = kind;
-      $('entry-folder').hidden = kind !== 'Project' || !catalog.folders.length;
-      chooseFolder(folder || '');
-      $('entry-name').value = kind === 'Rename' ? folder : '';
+      $('entry-folder').hidden = (!editing && kind !== 'Project') || !catalog.folders.length;
+      chooseFolder(editing ? editing.folder : folder || '');
+      $('entry-name').value = editing ? editing.name : kind === 'Rename' ? folder : '';
       $('entry-name').placeholder = kind + ' name';
       $('entry-name').select();
     }
@@ -133,7 +131,16 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       const submit = entry.querySelector('.primary');
       submit.disabled = true;
       try {
-        if (entry.dataset.kind !== 'Project') {
+        if (editing) {
+          const current = editing, target = destination;
+          const {data} = await api(endpoint(current.id));
+          await publish(current.id,current.revision,{...data,name,folder:target},[],current.folder);
+          catalog = await api(endpoint());
+          if (folder) folder = target;
+          search.value = '';
+          entry.hidden = true;
+          render();
+        } else if (entry.dataset.kind !== 'Project') {
           const rename = entry.dataset.kind === 'Rename';
           await api('/api/projects/folders',{method:rename ? 'PATCH' : 'POST',
             body:JSON.stringify({name,original:entry.dataset.original})});
@@ -179,6 +186,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
         info.textContent = [p.folder, 'v' + p.revision, date(p.updated)].filter(Boolean).join(' · ');
         const detail = document.createElement('div');
         header.append(link,info);
+        button(header,'Edit',() => create('Edit',p));
         button(header,'History',async el => {
           if (detail.childElementCount) { detail.replaceChildren(); return; }
           const versions = await api(endpoint(p.id)+'&history');
@@ -224,30 +232,30 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       hashes.set(part.file,part.hash);
     }
     restore(data);
-    const name = $('project-name'), folder = $('project-folder'), status = $('save-state');
-    name.value = data.name;
-    options(folder,catalog.folders,data.folder);
+    const projectName = data.name;
+    let folder = data.folder;
     let revision = project.revision, conflict = false, saving, timer;
-    const mark = text => { status.textContent = text; };
+    const mark = (text = '') => {
+      $('save-state').textContent = text;
+      $('project-tools').hidden = !text;
+    };
     const capture = () => {
       const data = snapshot();
       const parts = data.parts.map(({file,...part}) => part);
-      return JSON.stringify({...data,parts,name:name.value.trim(),folder:folder.value});
+      return JSON.stringify({...data,parts,name:projectName,folder});
     };
     let saved = capture();
-    mark('Saved · v'+revision);
+    mark();
     library.hidden = true;
     wizard.hidden = false;
-    $('project-tools').hidden = false;
     async function write(copy) {
       const current = capture();
       if (!copy && current === saved) {
-        mark('Saved · v'+revision);
+        mark();
         return true;
       }
       const data = JSON.parse(current);
       if (!data.name) { mark('Enter a project name'); return false; }
-      mark('Saving…');
       const uploads = new Map();
       const parts = snapshot().parts;
       for (const part of data.parts) {
@@ -263,14 +271,10 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       const result = await publish(copy ? null : id, revision, data, uploads, JSON.parse(saved).folder);
       if (copy) { location.assign(url(result.id)); return true; }
       for (const [hash,file] of uploads) files.set(hash,file);
-      if (result.folder !== data.folder && folder.value === data.folder) {
-        if (result.folder && !Array.from(folder.options).some(o => o.value === result.folder))
-          folder.add(new Option(result.folder,result.folder));
-        folder.value = result.folder;
-        saved = JSON.stringify({...JSON.parse(current),folder:result.folder});
-      } else saved = current;
+      folder = result.folder;
+      saved = JSON.stringify({...JSON.parse(current),folder});
       revision = result.revision;
-      mark('Saved · v'+revision);
+      mark();
       return true;
     }
     async function flush(copy=false) {
@@ -294,7 +298,8 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     for (const type of ['input','change','click','pointerup','keyup','projectchange'])
       document.addEventListener(type,changed,true);
     document.addEventListener('visibilitychange',() => { if (document.hidden) flush(); });
-    $('all-projects').onclick = async () => {
+    $('all-projects').onclick = async event => {
+      event.preventDefault();
       if (await flush() && capture() === saved) location.assign('/');
     };
     if (preview) setupReceiver();

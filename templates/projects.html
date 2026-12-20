@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Team projects · Forge</title>
     <link rel="icon" href="/static/baywatch.webp">
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='folderdelete2') }}">
+    <link rel="stylesheet" href="/static/wizard.css?v=forgebar1">
 </head>
 <body data-source="library">
+    {% include 'forge-header.html' %}
     {% include 'project-list.html' %}
-    <script src="{{ url_for('static', filename='projects.js', v='folderdelete2') }}"></script>
+    <script src="/static/projects.js?v=forgebar1"></script>
 </body>
 </html>

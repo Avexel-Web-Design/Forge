@@ -340,7 +340,7 @@
     heading.focus({ preventScroll: true });
     var order = steps();
     var settingsOpen = name === 'settings';
-    $('#machine-link').hidden = settingsOpen;
+    $('#machine-link').setAttribute('aria-current', settingsOpen ? 'page' : 'false');
     if (settingsOpen) loadMachine();
     if (name === 'toolpaths') renderToolpaths();
     var idx = order.indexOf(name);
@@ -2316,7 +2316,10 @@
         gotoStep(order[idx + 1]);
       }
     });
-    $('#machine-link').onclick = () => gotoStep('settings');
+    $('#machine-link').onclick = event => {
+      event.preventDefault();
+      if (state.step !== 'settings') gotoStep('settings');
+    };
     $('#machine-form').onsubmit = saveMachine;
     $('#machine-form').oninput = event => {
       const input = event.target;

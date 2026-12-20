@@ -31,7 +31,7 @@ try {
   await page.click('#add-project');
   await page.fill('#entry-name', 'Intake');
   await page.click('#new-entry .primary');
-  await page.waitForSelector('#all-projects');
+  await page.waitForSelector('#wizard:visible');
   await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
   await page.waitForSelector('#parts-list li');
   await page.click('#btn-next');
