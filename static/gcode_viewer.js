@@ -1,13 +1,13 @@
 /* Self-contained 3D G-code toolpath viewer with playback.
  *
  * Arc tessellation, coordinate mapping gcode (x,y,z) -> THREE (x, z, -y) with
- * gcode-Z as the up axis, stock box, tool, green-completed / gold-upcoming
+ * gcode-Z as the up axis, stock box, tool, white-completed / orange-upcoming
  * toolpath, scrubber + playback, packaged as a reusable module with no coupling
  * to a specific page. The wizard uses it.
  *
  * Usage:
  *   var v = new GcodeViewer({ canvas, container, scrubber, scrubberLabel,
- *                             scrubberOp, playButton, restartButton, speedSelect,
+ *                             scrubberOp, playButton, restartButton, previous, next, end, speedSelect,
  *                             resetButton, emptyState });
  *   v.load(gcodeText, { stockWidth, stockHeight, stockDepth, toolDiameter });
  * Requires THREE and THREE.OrbitControls to be loaded first.
@@ -23,7 +23,7 @@
     this.toolMesh = null;
     this.stockHeight = 0;
     this.isPlaying = false;
-    this.interval = null;
+    this.index = 0;
     this.speed = 40;
     this._initScene();
     this._bindControls();
@@ -68,8 +68,17 @@
     this.optimalLook = { x: 0, y: 0, z: 0 };
 
     var self = this;
-    (function animate() {
+    (function animate(now) {
       requestAnimationFrame(animate);
+      if (self.isPlaying) {
+        self.fraction += Math.min(100, now - self.lastFrame) * self.speed / 1000;
+        self.lastFrame = now;
+        var count = Math.floor(self.fraction);
+        if (count > 0) {
+          self.fraction -= count;
+          self._update(Math.min(self.index + count, self.moves.length));
+        }
+      }
       if (self.controls) self.controls.update();
       self.renderer.render(self.scene, self.camera);
     })();
@@ -85,11 +94,9 @@
     this.renderer.setSize(w, h);
   };
 
-  // Background/grid colors that follow the page theme (light/dark).
+  // Keep the white completed path legible in both interface themes.
   GcodeViewer.prototype._themeColors = function () {
-    var light = document.documentElement.getAttribute('data-theme') === 'light';
-    return light ? { bg: 0xf2f4f7, grid1: 0xc7cfd8, grid2: 0xdde3ea }
-                 : { bg: 0x000000, grid1: 0x242424, grid2: 0x171717 };
+    return { bg: 0x000000, grid1: 0x242424, grid2: 0x171717 };
   };
 
   GcodeViewer.prototype.setTheme = function () {
@@ -98,17 +105,23 @@
 
   GcodeViewer.prototype._bindControls = function () {
     var self = this, e = this.els;
-    if (e.scrubber) e.scrubber.addEventListener('input', function (ev) { self._update(parseInt(ev.target.value, 10) || 0); });
-    if (e.playButton) e.playButton.addEventListener('click', function () { self.isPlaying ? self._stop() : self._start(); });
-    if (e.restartButton) e.restartButton.addEventListener('click', function () {
-      if (e.scrubber) e.scrubber.value = 0;
-      self._update(0);
-      if (self.isPlaying) { self._stop(); setTimeout(function () { self._start(); }, 100); }
-    });
-    if (e.speedSelect) e.speedSelect.addEventListener('change', function (ev) {
-      self.speed = parseInt(ev.target.value, 10) || 40;
-      if (self.isPlaying) { self._stop(); self._start(); }
-    });
+    function seek(index) {
+      self.pause();
+      self._update(index);
+    }
+    e.scrubber.oninput = function () { seek(e.scrubber.valueAsNumber); };
+    e.restartButton.onclick = function () { seek(0); };
+    e.previous.onclick = function () { seek(self.index - 1); };
+    e.next.onclick = function () { seek(self.index + 1); };
+    e.end.onclick = function () { seek(self.moves.length); };
+    e.playButton.onclick = function () {
+      if (self.isPlaying) return self.pause();
+      if (self.index === self.moves.length) seek(0);
+      self.lastFrame = performance.now();
+      self.fraction = 0;
+      self._setPlaying(true);
+    };
+    e.speedSelect.onchange = function () { self.speed = Number(e.speedSelect.value); };
     if (e.resetButton) e.resetButton.addEventListener('click', function () { self.resetView(); });
   };
 
@@ -171,16 +184,27 @@
   GcodeViewer.prototype.load = function (gcode, opts) {
     opts = opts || {};
     var parsed = this._parse(gcode);
+    this.pause();
+    this.scene.children.slice().forEach(function (child) {
+      if (child.isLight) return;
+      child.traverse(function (obj) {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (obj.material.map) obj.material.map.dispose();
+          obj.material.dispose();
+        }
+      });
+      this.scene.remove(child);
+    }, this);
     this.moves = parsed.moves;
-    if (!this.moves.length) return;
+    if (!this.moves.length) {
+      this.els.scrubberContainer.style.display = 'none';
+      this.els.emptyState.style.display = 'flex';
+      this.els.emptyState.textContent = 'No moves to preview';
+      return;
+    }
     var b = parsed.bounds;
     var maxX = b.maxX, maxY = b.maxY, maxZ = b.maxZ, minX = b.minX, minY = b.minY;
-
-    // Clear everything except lights.
-    var keep = [];
-    this.scene.children.forEach(function (c) { if (c instanceof THREE.Light) keep.push(c); });
-    while (this.scene.children.length) this.scene.remove(this.scene.children[0]);
-    keep.forEach(this.scene.add, this.scene);
     this.completedLine = this.upcomingLine = this.toolMesh = null;
 
     var tc = this._themeColors();
@@ -220,9 +244,22 @@
     this.scene.add(this.toolMesh);
 
     // Scrubber + controls.
-    if (this.els.scrubber) { this.els.scrubber.max = this.moves.length - 1; this.els.scrubber.value = 0; }
-    if (this.els.scrubberContainer) this.els.scrubberContainer.style.display = 'block';
-    if (this.els.playbackControls) this.els.playbackControls.style.display = 'flex';
+    // Both lines share the same vertices. Seeking only changes draw ranges.
+    var positions = new THREE.BufferAttribute(new Float32Array(3 * (this.moves.length + 1)), 3);
+    var start = this.moves[0].from;
+    positions.setXYZ(0, start.x, start.z || stockH + 0.5, -start.y);
+    this.moves.forEach(function (move, i) {
+      positions.setXYZ(i + 1, move.to.x, move.to.z, -move.to.y);
+    });
+    function path(color) {
+      var geometry = new THREE.BufferGeometry().setAttribute('position', positions);
+      return new THREE.Line(geometry, new THREE.LineBasicMaterial({color: color}));
+    }
+    this.upcomingLine = path(0xff6b00);
+    this.completedLine = path(0xffffff);
+    this.scene.add(this.upcomingLine, this.completedLine);
+    this.els.scrubber.max = this.moves.length;
+    this.els.scrubberContainer.style.display = 'block';
     if (this.els.emptyState) this.els.emptyState.style.display = 'none';
 
     this._update(0);
@@ -241,9 +278,18 @@
   GcodeViewer.prototype._update = function (idx) {
     if (!this.moves.length) return;
     var e = this.els;
-    var move = this.moves[idx];
-    if (e.scrubberLabel) e.scrubberLabel.textContent = 'Move ' + (idx + 1) + ' of ' + this.moves.length;
-    if (e.scrubberOp) e.scrubberOp.textContent = (move.type === 'G0' ? 'Rapid' : 'Cut') + ': ' + move.line;
+    this.index = idx;
+    var move = this.moves[Math.max(0, idx - 1)];
+    e.scrubber.value = idx;
+    e.scrubber.style.setProperty('--progress', idx / this.moves.length * 100 + '%');
+    e.scrubberLabel.textContent = 'Move ' + idx + ' of ' + this.moves.length;
+    e.scrubber.setAttribute('aria-valuetext', e.scrubberLabel.textContent);
+    e.scrubberOp.textContent = idx ? (move.type === 'G0' ? 'Rapid' : 'Cut') + ' · ' + move.line : 'Ready';
+    e.previous.disabled = e.restartButton.disabled = idx === 0;
+    e.next.disabled = e.end.disabled = idx === this.moves.length;
+    if (idx === this.moves.length) this.pause();
+    this.completedLine.geometry.setDrawRange(0, idx + 1);
+    this.upcomingLine.geometry.setDrawRange(idx, this.moves.length - idx + 1);
 
     if (this.toolMesh) {
       var x, y, z;
@@ -261,66 +307,18 @@
       this.toolMesh.position.set(x, z + tl / 2, -y);
     }
 
-    if (this.completedLine) this.scene.remove(this.completedLine);
-    if (this.upcomingLine) this.scene.remove(this.upcomingLine);
-
-    if (idx < this.moves.length - 1) {
-      var up = [];
-      for (var i = idx; i < this.moves.length; i++) {
-        var m = this.moves[i];
-        if (i === idx) {
-          var fz = (i === 0 && (!m.from.z || m.from.z === 0)) ? this.stockHeight + 0.5 : m.from.z;
-          up.push(new THREE.Vector3(m.from.x, fz, -m.from.y));
-        }
-        up.push(new THREE.Vector3(m.to.x, m.to.z, -m.to.y));
-      }
-      this.upcomingLine = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(up),
-        new THREE.LineBasicMaterial({ color: 0xfdb515, opacity: 0.8, transparent: true }));
-      this.scene.add(this.upcomingLine);
-    }
-
-    if (idx > 0) {
-      var done = [];
-      for (var k = 0; k <= idx; k++) {
-        var mm = this.moves[k];
-        if (k === 0) {
-          var fz2 = (!mm.from.z || mm.from.z === 0) ? this.stockHeight + 0.5 : mm.from.z;
-          done.push(new THREE.Vector3(mm.from.x, fz2, -mm.from.y));
-        }
-        done.push(new THREE.Vector3(mm.to.x, mm.to.z, -mm.to.y));
-      }
-      this.completedLine = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(done),
-        new THREE.LineBasicMaterial({ color: 0x2ea043 }));
-      this.scene.add(this.completedLine);
-    }
   };
 
-  GcodeViewer.prototype._start = function () {
-    // If playback is parked at the end (it auto-pauses there), pressing play should
-    // replay from the beginning rather than sit stuck at the last move.
-    var cur = this.els.scrubber ? parseInt(this.els.scrubber.value, 10) : 0;
-    if (cur >= this.moves.length - 1) {
-      if (this.els.scrubber) this.els.scrubber.value = 0;
-      this._update(0);
-    }
-    this.isPlaying = true;
-    if (this.els.playButton) this.els.playButton.classList.add('playing');
-    var self = this;
-    this.interval = setInterval(function () {
-      var cur = self.els.scrubber ? parseInt(self.els.scrubber.value, 10) : 0;
-      var max = self.moves.length - 1;
-      if (cur >= max) { self._stop(); return; }
-      if (self.els.scrubber) self.els.scrubber.value = cur + 1;
-      self._update(cur + 1);
-    }, 1000 / this.speed);
+  GcodeViewer.prototype._setPlaying = function (playing) {
+    this.isPlaying = playing;
+    var button = this.els.playButton;
+    button.classList.toggle('playing', playing);
+    button.title = playing ? 'Pause' : 'Play';
+    button.setAttribute('aria-label', button.title);
   };
 
-  GcodeViewer.prototype._stop = function () {
-    this.isPlaying = false;
-    if (this.els.playButton) this.els.playButton.classList.remove('playing');
-    if (this.interval) { clearInterval(this.interval); this.interval = null; }
+  GcodeViewer.prototype.pause = function () {
+    this._setPlaying(false);
   };
 
   GcodeViewer.prototype.resetView = function () {
@@ -348,14 +346,14 @@
 
   // Draw labeled machine axes at the origin. The gcode->THREE remap is (x, z, -y), so
   // machine +X -> THREE (1,0,0), +Y -> THREE (0,0,-1), +Z -> THREE (0,1,0). Colors match
-  // the 2D layout view: X red, Y green, Z blue. Y therefore points toward the part (into
+  // the 2D layout view: X red, Y white, Z blue. Y therefore points toward the part (into
   // the scene), not toward the camera as the old generic AxesHelper's blue Z did.
   GcodeViewer.prototype._addAxes = function (len) {
     var self = this;
     var lblScale = Math.max(len * 0.18, 0.5);
     [
       { dir: [1, 0, 0], color: 0xff0000, hex: '#ff0000', label: 'X' },
-      { dir: [0, 0, -1], color: 0x2ea043, hex: '#2ea043', label: 'Y' },
+      { dir: [0, 0, -1], color: 0xffffff, hex: '#ffffff', label: 'Y' },
       { dir: [0, 1, 0], color: 0x2f81f7, hex: '#2f81f7', label: 'Z' },
     ].forEach(function (ax) {
       var end = new THREE.Vector3(ax.dir[0] * len, ax.dir[1] * len, ax.dir[2] * len);

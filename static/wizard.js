@@ -290,51 +290,6 @@
     return { bad: bad, msgs: msgs, tooBig: tooBig, bbox: bbox };
   }
 
-  // Running summary of decisions, revealed progressively: material/thickness/tool from
-  // Setup (shown on Parts+), part count (Layout+), stock bbox size (Preview). Lets the
-  // user confirm at the end what they chose without navigating back.
-  function updateSummary() {
-    var box = $('#wiz-summary');
-    if (!box) return;
-    var list = steps();
-    var idx = list.indexOf(state.step);
-    if (idx < list.indexOf('parts')) { box.hidden = true; return; }
-    box.hidden = false;
-
-    var chips = [];
-    if (state.mode === 'tubing') {
-      chips.push('Aluminum Tube');
-      chips.push(state.thickness_text + ' wall');
-      chips.push('tube ' + state.tubeHeight_text + ' tall');
-    } else {
-      var msel = $('#f-material');
-      chips.push(msel && msel.options[msel.selectedIndex] ? msel.options[msel.selectedIndex].text : state.material);
-      chips.push(state.mode === '2.5d' ? '2.5D · thickness from CAD' : (state.thickness_text + ' thick'));
-    }
-    chips.push('⌀ ' + state.tool_diameter_text + ' tool');
-    if (state.mode === 'tubing') {
-      chips.push(state.parts.length + ' face' + (state.parts.length === 1 ? '' : 's'));
-    } else {
-      if (idx >= list.indexOf('layout')) {
-        chips.push(state.parts.length + ' part' + (state.parts.length === 1 ? '' : 's'));
-      }
-      if (idx >= list.indexOf('preview')) {
-        var st = state.lastResponse && state.lastResponse.stock;
-        var w = st ? st.width : null, h = st ? st.height : null;
-        if (w == null) { var bb = combinedBBox(); if (bb) { w = bb.w; h = bb.h; } }
-        if (w != null) chips.push('stock ' + (+w).toFixed(2) + ' x ' + (+h).toFixed(2) + '"');
-      }
-    }
-
-    box.innerHTML = '';
-    chips.forEach(function (c) {
-      var s = document.createElement('span');
-      s.className = 'chip';
-      s.textContent = c;
-      box.appendChild(s);
-    });
-  }
-
   /* ------------------------------------------------------------ step nav */
   // Number and show only the steps in the current (mode-dependent) sequence. Numbers
   // reflect sequence position, so they don't renumber as you advance or complete steps.
@@ -353,6 +308,7 @@
 
   var previewRequest;
   function gotoStep(name, fromHistory) {
+    if (viewer && name !== 'preview') viewer.pause();
     if (previewRequest) { previewRequest.abort(); previewRequest = null; }
     state.lastResponse = null;
     state.step = name;
@@ -413,7 +369,6 @@
         window.PenguinCAM.stopFaceSelection();
       }
     }
-    updateSummary();
     dbg('step', name);
   }
 
@@ -473,9 +428,6 @@
       });
     });
 
-    bindLengthField($('#f-tool'),
-      function () { return state.tool_diameter_text; },
-      function (inches, text) { state.tool_diameter = inches; state.tool_diameter_text = text; });
     bindLengthField($('#f-thickness'),
       function () { return state.thickness_text; },
       function (inches, text) { state.thickness = inches; state.thickness_text = text; });
@@ -499,16 +451,11 @@
     if (info) {
       state.machine = { width: info.x_max || state.machine.width, height: info.y_max || state.machine.height, name: info.name || mid };
       rebuildMaterialOptions(info.materials);
-      // Follow the new machine's default tool ONLY if the field still holds the previous
-      // machine's default (i.e. the user hasn't typed a custom value) — never clobber input.
-      var toolInput = $('#f-tool');
-      if (toolInput && info.tool_text && oldInfo && state.tool_diameter_text === oldInfo.tool_text) {
-        toolInput.value = info.tool_text;
+      if (info.tool_text && oldInfo && state.tool_diameter_text === oldInfo.tool_text) {
         state.tool_diameter_text = info.tool_text;
         state.tool_diameter = info.tool || parseLength(info.tool_text) || state.tool_diameter;
       }
       if (state.step === 'layout') { updateLayoutInfo(); refitView(); drawLayout(); }
-      updateSummary();
     }
     // Persist to the session (fire-and-forget) so a page/iframe reload keeps this machine.
     fetch('/set-machine', {
@@ -590,7 +537,7 @@
       li.innerHTML = thumbnailSVG(p) +
         '<div class="meta"><div class="name"></div><div class="dims">' +
         p.width.toFixed(2) + '" x ' + p.height.toFixed(2) + '"</div></div>' +
-        '<button class="remove" title="Remove" aria-label="Remove">&times;</button>';
+        '<button class="remove" title="Remove" aria-label="Remove"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
       li.querySelector('.name').textContent = p.name;
       li.querySelector('.remove').addEventListener('click', function () { removePart(p.id); });
       ul.appendChild(li);
@@ -795,7 +742,7 @@
       muted: cssVar('--muted') || '#9aa7b4',
       danger: cssVar('--danger') || '#f85149',
       accent: cssVar('--accent') || '#ff6b00',
-      ok: cssVar('--ok') || '#3fb950',
+      ok: cssVar('--ok') || '#fff',
     };
 
     // Stock = combined bounding box (dotted). Red if it exceeds the machine. The G54
@@ -860,7 +807,7 @@
     }
 
     // Origin marker + labeled axes, drawn last so they sit on top of the parts. The
-    // origin (green dot) is the G54 lower-left; X (red) points +X to the right, Y (green)
+    // origin (white dot) is the G54 lower-left; X (red) points +X to the right, Y (white)
     // points +Y up. Colors match the 3D preview so both views read the same.
     if (bb) {
       var o = worldToCanvas(bb.minX, bb.minY);
@@ -868,7 +815,7 @@
       ctx.fillStyle = col.ok;
       ctx.beginPath(); ctx.arc(o[0], o[1], 4, 0, 7); ctx.fill();
       var L = 42, head = 6;
-      [['#ff0000', 1, 0, 'X'], ['#2ea043', 0, -1, 'Y']].forEach(function (ax) {
+      [['#ff0000', 1, 0, 'X'], [col.ok, 0, -1, 'Y']].forEach(function (ax) {
         var color = ax[0], dx = ax[1], dy = ax[2], label = ax[3];
         var ex = o[0] + dx * L, ey = o[1] + dy * L;
         ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
@@ -1402,7 +1349,7 @@
     var el = $('#preview-notes');
     if (!el) return;
     var notes = (resp && resp.warnings) || [];
-    el.textContent = notes.map(function (n) { return '\u26a0 ' + n; }).join('\n');
+    el.textContent = notes.join('\n');
     el.hidden = !notes.length;
   }
 
@@ -1417,7 +1364,6 @@
     $('#preview-stats').textContent = [n, t].filter(Boolean).join(' · ');
     $('#btn-do').disabled = false;   // gcode ready — enable the save/download action
     show3DPreview(resp);
-    updateSummary();  // refresh the stock chip with the server-authoritative size
   }
 
   function show3DPreview(resp) {
@@ -1430,7 +1376,7 @@
         canvas: $('#gcode-canvas'), container: $('#viewer-container'),
         scrubber: $('#toolpath-scrubber'), scrubberContainer: $('#scrubber-container'),
         scrubberLabel: $('#scrubber-label'), scrubberOp: $('#scrubber-op'),
-        playbackControls: $('#playback-controls'), playButton: $('#play-button'),
+        previous: $('#previous-move'), next: $('#next-move'), end: $('#end-button'), playButton: $('#play-button'),
         restartButton: $('#restart-button'), speedSelect: $('#playback-speed'),
         resetButton: $('#reset-view'), emptyState: $('#viewer-empty'),
       });

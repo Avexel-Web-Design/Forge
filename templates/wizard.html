@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='actions1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='player1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -24,8 +24,6 @@
         </header>
 
         <main id="wiz-body">
-            <!-- Running summary of decisions made on earlier steps (grows as you advance). -->
-            <div id="wiz-summary" hidden aria-label="Job summary"></div>
 
             <!-- ===== SETUP ===== -->
             <section class="step" data-step="setup">
@@ -42,7 +40,6 @@
                 </label>
                 {% endif %}
 
-                <p role="alert"><strong>Simulation only</strong><br>gSender tool changes are not set up. Feeds and Z clearance are unverified. Keep downloads off the machine.</p>
                 <fieldset hidden>
                     <legend>Mode</legend>
                     <label class="radio"><input type="radio" name="mode" value="2d" checked> 2D — flat plate (one or more parts)</label>
@@ -50,13 +47,6 @@
                     <label class="radio"><input type="radio" name="mode" value="tubing"> Tubing — machine both faces of a tube</label>
                 </fieldset>
 
-                <label class="field">
-                    <span>Sienci single-flute endmills · T1 ⅛″ detail · T2 ¼″ perimeter and interiors</span>
-                    <input type="text" readonly id="f-tool" inputmode="text" autocomplete="off" spellcheck="false"
-                           placeholder='e.g. 0.157" or 4mm' value="{{ default_tool_diameter_text }}">
-                </label>
-
-                <p class="hint">T3 · .201″ drill &nbsp; / &nbsp; Z0 at spoilboard &nbsp; / &nbsp; Remove tabs by hand</p>
                 <label class="field" id="material-field">
                     <span>Material</span>
                     <select id="f-material">
@@ -123,8 +113,8 @@
                 <div id="layout-toolbar">
                     <button type="button" class="btn small" id="btn-flip" disabled>Flip over</button>
                     <span class="spacer"></span>
-                    <button type="button" class="btn small" id="btn-zoom-out" title="Zoom out">&minus;</button>
-                    <button type="button" class="btn small" id="btn-zoom-in" title="Zoom in">+</button>
+                    <button type="button" class="btn small" id="btn-zoom-out" title="Zoom out"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button>
+                    <button type="button" class="btn small" id="btn-zoom-in" title="Zoom in"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></button>
                 </div>
                 <canvas id="layout-canvas" width="600" height="400"></canvas>
                 <div id="layout-errors" class="errors" role="alert"></div>
@@ -132,7 +122,7 @@
 
             <!-- ===== PREVIEW ===== -->
             <section class="step" data-step="preview" hidden>
-                <h2>Preview &amp; Save</h2><p role="alert">Simulation only. Downloads contain real spindle and motion commands. Tool changes are not simulated.</p>
+                <h2>Preview &amp; Save</h2>
                 <div id="gen-status" class="hint"></div>
                 <div id="preview-result" hidden>
                     <div id="preview-stats"></div>
@@ -140,18 +130,22 @@
                         <div class="empty-state" id="viewer-empty">G-code preview will appear here</div>
                         <canvas id="gcode-canvas"></canvas>
                     </div>
-                    <div class="scrubber-container" id="scrubber-container" style="display:none">
+                    <div id="scrubber-container" style="display:none">
                         <div class="scrubber-header">
-                            <span id="scrubber-label">Move 1 of 1</span>
-                            <span id="scrubber-op" class="scrubber-op"></span>
+                            <span id="scrubber-label"></span>
+                            <span id="scrubber-op"></span>
                         </div>
-                        <input type="range" id="toolpath-scrubber" min="0" max="100" value="0" step="1">
-                    </div>
-                    <div class="playback-controls" id="playback-controls" style="display:none">
-                        <button type="button" class="btn small" id="play-button" title="Play/Pause">&#9654; / &#10073;&#10073;</button>
-                        <button type="button" class="btn small" id="restart-button" title="Restart">&#9198;</button>
-                        <label class="speed">Speed
-                            <select id="playback-speed">
+                        <input type="range" aria-label="Toolpath position" id="toolpath-scrubber" min="0" value="0" step="1">
+                        <div id="playback-controls" role="group" aria-label="Toolpath playback">
+                            <button type="button" id="reset-view" title="Reset view" aria-label="Reset view"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/></svg></button>
+                            <div class="transport">
+                                <button type="button" id="restart-button" title="Go to start" aria-label="Go to start"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5v14M19 5 9 12l10 7Z"/></svg></button>
+                                <button type="button" id="previous-move" title="Previous move" aria-label="Previous move"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+                                <button type="button" id="play-button" title="Play" aria-label="Play"><svg class="play" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16l13-8Z"/></svg><svg class="pause" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+                                <button type="button" id="next-move" title="Next move" aria-label="Next move"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
+                                <button type="button" id="end-button" title="Go to end" aria-label="Go to end"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5v14M5 5l10 7-10 7Z"/></svg></button>
+                            </div>
+                            <select id="playback-speed" aria-label="Playback speed" title="Playback speed">
                                 <option value="10">0.25x</option>
                                 <option value="20">0.5x</option>
                                 <option value="40" selected>1x</option>
@@ -159,8 +153,7 @@
                                 <option value="160">4x</option>
                                 <option value="320">8x</option>
                             </select>
-                        </label>
-                        <button type="button" class="btn small" id="reset-view">Reset view</button>
+                        </div>
                     </div>
                     <p class="hint">Origin (0,0,0) = lower-left, sacrifice board. Drag to orbit, scroll to zoom.</p>
                 </div>
@@ -177,7 +170,7 @@
                      between Download and Send to Google Drive (caret only when Drive is configured). -->
                 <div id="final-action" class="split-btn" hidden>
                     <button type="button" id="btn-do" class="btn primary" disabled>Download Program</button>
-                    <button type="button" id="btn-do-caret" class="btn primary split-caret" aria-label="Choose action" hidden>&#9662;</button>
+                    <button type="button" id="btn-do-caret" class="btn primary split-caret" aria-label="Choose action" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
                     <ul id="do-menu" class="do-menu" role="menu" hidden>
                         <li role="menuitem" data-action="download">Download Program</li>
                         <li role="menuitem" data-action="drive">Send to Google Drive</li>
@@ -266,12 +259,12 @@
     {% if source == 'upload' and turnstile_sitekey %}
     <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
     {% endif %}
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-    <script src="{{ url_for('static', filename='gcode_viewer.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/three/three.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/three/OrbitControls.js') }}"></script>
+    <script src="{{ url_for('static', filename='gcode_viewer.js', v='player1') }}"></script>
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='inline1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='player1') }}"></script>
 </body>
 </html>
