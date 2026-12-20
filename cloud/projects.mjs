@@ -63,10 +63,18 @@ export function projectStore(storage) {
       if (pathname === '/api/projects/folders') {
         const name = searchParams.get('name');
         if (!valid(name)) return error('Choose a folder.');
+        const deleteProjects = searchParams.get('deleteProjects') === '1';
         return storage.transactionSync(() => {
-          query("UPDATE projects SET folder='' WHERE folder=? COLLATE NOCASE",name);
+          const inFolder = query('SELECT creator FROM projects WHERE folder=? COLLATE NOCASE AND deleted=0',name);
+          // Bulk deletion follows the per-project rule: leadership, or the project's creator.
+          const deletable = deleteProjects ? inFolder.filter(p => staff || actor===p.creator).length : 0;
+          if (deletable) {
+            if (staff) query('UPDATE projects SET deleted=1 WHERE folder=? COLLATE NOCASE AND deleted=0',name);
+            else query('UPDATE projects SET deleted=1 WHERE folder=? COLLATE NOCASE AND deleted=0 AND creator=?',name,actor);
+          }
+          query("UPDATE projects SET folder='' WHERE folder=? COLLATE NOCASE AND deleted=0",name);
           query('DELETE FROM folders WHERE name=?',name);
-          return json({ok:true});
+          return json({ok:true,deletedProjects:deletable,keptProjects:inFolder.length-deletable});
         });
       }
       const p = find();

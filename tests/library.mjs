@@ -90,5 +90,27 @@ try {
   await page.getByText('Delete',{exact:true}).click();
   await page.getByText('Confirm delete').click();
   await page.getByText('No projects here yet.').waitFor();
+  // Deleting a folder can also delete the projects in it.
+  await page.click('#add-folder');
+  await page.fill('#entry-name','Temp');
+  await page.click('#new-entry .primary');
+  await page.locator('#folders').getByText('Temp').waitFor();
+  await page.click('#add-project');
+  assert.equal(await page.getByRole('group',{name:'New project folder'}).getByText('Temp').getAttribute('aria-pressed'),'true');
+  await page.fill('#entry-name','TempDate');
+  await page.click('#new-entry .primary');
+  await page.waitForSelector('#all-projects');
+  await page.click('#all-projects');
+  await page.getByText('TempDate').waitFor();
+  await page.locator('#folders').getByText('Temp').click();
+  await page.click('#delete-folder');
+  assert.equal(await page.getByText('Also delete 1 project in this folder').isVisible(),true);
+  await page.check('#delete-folder-projects');
+  assert.equal(await page.textContent('#folder-delete-message'),'Delete “Temp”? Its 1 project will also be deleted.');
+  assert.equal(await page.textContent('#confirm-folder-delete'),'Delete folder and projects');
+  await page.click('#confirm-folder-delete');
+  await page.locator('#folders').getByText('Temp').waitFor({state:'detached'});
+  await page.getByText('TempDate').waitFor({state:'detached'});
+  await page.getByText('No projects here yet.').waitFor();
   console.log('Folder, autosave, DXF reopen, search, restore and delete passed');
 } finally {await browser.close();}

@@ -92,7 +92,9 @@ DXFs and geometry without calling Onshape. G-code is generated afresh.
 Each revision stores the project settings, geometry, placement and operations.
 DXFs are stored separately by SHA-256 and shared across revisions. Restoring
 creates another revision. Stale edits can be saved as a copy. Deletion hides a
-project and its history, retaining its records and files in storage.
+project and its history, retaining its records and files in storage. Deleting a
+folder normally moves its projects out of the folder; the confirmation can also
+delete them, limited to projects the member could delete individually.
 
 For local development, Flask alone has no Worker storage. The local editor can
 run without saving. With Flask on port 7790, run `node tests/library.mjs` and
