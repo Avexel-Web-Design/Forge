@@ -431,7 +431,9 @@
     bindLengthField($('#f-thickness'),
       function () { return state.thickness_text; },
       function (inches, text) { state.thickness = inches; state.thickness_text = text; });
-    $('#f-material').addEventListener('change', function () { if (state.mode !== 'tubing') state.material = this.value; });
+    $('#f-material').addEventListener('change', function (event) {
+      if (state.mode !== 'tubing') state.material = event.target.value;
+    });
     bindLengthField($('#f-tube-height'),
       function () { return state.tubeHeight_text; },
       function (inches, text) { state.tubeHeight = inches; state.tubeHeight_text = text; });
@@ -442,7 +444,7 @@
 
   // Switch the active machine: pull its bed size, name, tool default, and material list
   // from the per-machine data the server embedded (CFG.machines) so the Layout bounds,
-  // tool default, and Material dropdown reflect the SELECTED machine, not the default.
+  // tool default, and material choices reflect the SELECTED machine, not the default.
   // Also persists the choice to the session so a reload keeps it.
   function selectMachine(mid) {
     var oldInfo = (CFG.machines || {})[state.machine_id];
@@ -465,22 +467,24 @@
     dbg('machine', mid);
   }
 
-  // Rebuild the Material <select> for the selected machine, keeping the current material
+  // Rebuild the material choices for the selected machine, keeping the current material
   // if it still exists (else preferring plywood, then the first available).
   function rebuildMaterialOptions(materials) {
     var sel = $('#f-material');
     if (!sel || !materials || !materials.length) return;
-    var prev = state.material;
-    sel.innerHTML = '';
-    var ids = [];
+    var ids = materials.map(function (m) { return m.id; });
+    var pick = ids.includes(state.material) ? state.material : (ids.includes('plywood') ? 'plywood' : ids[0]);
+    sel.replaceChildren();
     materials.forEach(function (m) {
-      var opt = document.createElement('option');
-      opt.value = m.id; opt.textContent = m.name;
-      sel.appendChild(opt);
-      ids.push(m.id);
+      var label = document.createElement('label');
+      var radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.name = 'material';
+      radio.value = m.id;
+      radio.checked = m.id === pick;
+      label.append(radio, m.id === 'aluminum_6061' ? 'Aluminum' : m.name);
+      sel.appendChild(label);
     });
-    var pick = ids.indexOf(prev) >= 0 ? prev : (ids.indexOf('plywood') >= 0 ? 'plywood' : ids[0]);
-    sel.value = pick;
     if (state.mode !== 'tubing') state.material = pick;
   }
 
@@ -497,7 +501,11 @@
     if (isTube) {
       state.material = 'aluminum_tube';
     } else {
-      var msel = $('#f-material'); if (msel) state.material = msel.value;
+      var selected = $('#f-material input:checked') || $('#f-material input');
+      if (selected) {
+        selected.checked = true;
+        state.material = selected.value;
+      }
     }
     var tf = $('#tube-fields'); if (tf) tf.hidden = !isTube;
     renderStepbar();

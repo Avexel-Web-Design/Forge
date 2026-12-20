@@ -452,3 +452,30 @@ input { accent-color: var(--accent); }
   #playback-speed { grid-column: 3; }
 }
 :root[data-theme="light"] #stepbar li.done { background: #242424; }
+
+#material-field { border: 0; padding: 0; min-width: 0; container-type: inline-size; }
+#material-field legend { padding: 0; margin-bottom: 8px; }
+#f-material { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#f-material label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+}
+#f-material input { margin: 0; width: 16px; height: 16px; flex: none; }
+#f-material label:hover { border-color: var(--muted); }
+#f-material label:has(:checked) { border-color: var(--accent); background: rgba(255,107,0,.1); }
+#f-material label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+@container (max-width: 680px) {
+  #f-material { grid-template-columns: repeat(2, 1fr); }
+  #f-material label { padding: 12px 10px; gap: 8px; font-size: 13px; }
+}
+@container (max-width: 300px) {
+  #f-material { grid-template-columns: 1fr; }
+}

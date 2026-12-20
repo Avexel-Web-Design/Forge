@@ -34,7 +34,13 @@ try {
     assert.equal(await page.locator('#stepbar li').count(), 3);
     const setupWidth = await page.locator('.step:visible').evaluate(el => el.clientWidth);
     assert.equal(await page.isVisible('#dropzone'), true);
-    await page.selectOption('#f-material', 'srpp');
+    const materials = page.getByRole('group', {name: 'Material', exact: true});
+    assert.deepEqual(await materials.locator('label').allInnerTexts(), ['Plywood', 'Aluminum', 'Polycarbonate', 'SRPP']);
+    await materials.getByText('Aluminum').click();
+    assert.equal(await page.inputValue('#f-material input:checked'), 'aluminum_6061');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.inputValue('#f-material input:checked'), 'polycarbonate');
+    await materials.getByText('SRPP').click();
     await page.click('#btn-next');
     await check('setup');
     assert.match(await page.innerText('#setup-errors'), /Upload at least one DXF/);
@@ -103,7 +109,7 @@ try {
     await check('layout');
     await page.click('#stepbar [data-step="setup"]');
     await check('setup');
-    assert.equal(await page.inputValue('#f-material'), 'srpp');
+    assert.equal(await page.inputValue('#f-material input:checked'), 'srpp');
     await page.route('**/part-outline', route => route.fulfill({
       json: {success: true, name: 'oversize', width: 60, height: 3,
         outline: [[0,0],[60,0],[60,3],[0,3]]}

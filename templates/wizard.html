@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='setup2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='material1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -46,14 +46,17 @@
                     <label class="radio"><input type="radio" name="mode" value="tubing"> Tubing — machine both faces of a tube</label>
                 </fieldset>
 
-                <label class="field" id="material-field">
-                    <span>Material</span>
-                    <select id="f-material">
+                <fieldset class="field" id="material-field">
+                    <legend>Material</legend>
+                    <div id="f-material">
                         {% for mid, m in materials.items() if mid != 'aluminum_tube' %}
-                        <option value="{{ mid }}" {% if mid == 'plywood' %}selected{% endif %}>{{ m.name }}</option>
+                        <label>
+                            <input type="radio" name="material" value="{{ mid }}" {% if mid == 'plywood' %}checked{% endif %}>
+                            {{ 'Aluminum' if mid == 'aluminum_6061' else m.name }}
+                        </label>
                         {% endfor %}
-                    </select>
-                </label>
+                    </div>
+                </fieldset>
 
                 <label class="field" id="thickness-field">
                     <span id="thickness-label">Material thickness (in or mm)</span>
@@ -261,6 +264,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='setup2') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='material1') }}"></script>
 </body>
 </html>
