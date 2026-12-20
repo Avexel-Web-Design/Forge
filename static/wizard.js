@@ -26,7 +26,7 @@
     tool_diameter: parseFloat(CFG.defaultTool) || 0.157,
     tool_diameter_text: CFG.defaultToolText || '4mm',  // user's raw input, shown verbatim (e.g. "4mm")
     thickness: 0.25,
-    thickness_text: '0.25"',
+    thicknessUnit: 'in',
     tab_spacing: 6.0,
     // Tubing-only settings.
     tubeHeight: 1.0,
@@ -62,7 +62,7 @@
     'ft': 12, 'foot': 12, 'feet': 12, "'": 12,
     'yd': 36, 'yard': 36, 'yards': 36,
   };
-  function parseLength(text) {
+  function parseLength(text, defaultUnit) {
     if (text == null) return null;
     var s = String(text).trim().toLowerCase();
     var value, rest;
@@ -76,7 +76,7 @@
       if (!dec) return null;
       value = parseFloat(dec[1]); rest = dec[2];
     }
-    var factor = LENGTH_TO_INCH[rest.trim()];
+    var factor = LENGTH_TO_INCH[rest.trim() || defaultUnit || ''];
     if (!isFinite(value) || factor == null) return null;
     var inches = value * factor;
     return inches > 0 ? inches : null;
@@ -86,7 +86,7 @@
   // bare number/fraction gets the implied inch mark (never converts between unit systems,
   // so "4mm" stays "4mm"); invalid input is flagged and reverted on blur. onValid(inches,
   // text) is called with each accepted value; getText() returns the last valid text (for
-  // revert). Shared by the tool-diameter and thickness fields.
+  // revert). Used for tube height.
   function bindLengthField(input, getText, onValid) {
     if (!input) return;
     function commit(raw) {
@@ -413,6 +413,17 @@
   }
 
   /* --------------------------------------------------------------- setup */
+  // Keep the job in inches. Only round the displayed value when switching units.
+  function renderThickness() {
+    var metric = state.thicknessUnit === 'mm';
+    var input = $('#f-thickness');
+    input.value = String(Number((state.thickness * (metric ? 25.4 : 1)).toFixed(8)));
+    input.classList.remove('invalid');
+    var button = $('#thickness-unit');
+    button.textContent = state.thicknessUnit;
+    button.setAttribute('aria-label', metric ? 'Millimeters, switch to inches' : 'Inches, switch to millimeters');
+  }
+
   function bindSetup() {
     var machineSel = $('#f-machine');
     if (machineSel) {
@@ -428,9 +439,18 @@
       });
     });
 
-    bindLengthField($('#f-thickness'),
-      function () { return state.thickness_text; },
-      function (inches, text) { state.thickness = inches; state.thickness_text = text; });
+    var thickness = $('#f-thickness');
+    thickness.addEventListener('input', function () {
+      var inches = parseLength(this.value, state.thicknessUnit);
+      this.classList.toggle('invalid', !inches);
+      if (inches) state.thickness = inches;
+    });
+    thickness.addEventListener('blur', renderThickness);
+    $('#thickness-unit').addEventListener('click', function () {
+      state.thicknessUnit = state.thicknessUnit === 'in' ? 'mm' : 'in';
+      renderThickness();
+    });
+    renderThickness();
     $('#f-material').addEventListener('change', function (event) {
       if (state.mode !== 'tubing') state.material = event.target.value;
     });
@@ -489,14 +509,13 @@
   }
 
   // Reshape the Setup form for the selected mode. Tubing forces the aluminum-tube
-  // material (hiding the selector), relabels thickness as wall thickness, and reveals
+  // material (hiding the selector), and reveals
   // the tube-only fields; 2.5D hides thickness (derived from CAD).
   function applyModeUI() {
     var is25 = state.mode === '2.5d';
     var isTube = state.mode === 'tubing';
     $('#thickness-field').style.display = is25 ? 'none' : '';
     $('#thickness-derived').style.display = is25 ? '' : 'none';
-    var tl = $('#thickness-label'); if (tl) tl.textContent = isTube ? 'Tube wall thickness (in or mm)' : 'Material thickness (in or mm)';
     var mf = $('#material-field'); if (mf) mf.style.display = isTube ? 'none' : '';
     if (isTube) {
       state.material = 'aluminum_tube';
@@ -515,12 +534,13 @@
   function updatePartsModeNote() {
     var note = $('#parts-mode-note');
     if (!note) return;
+    note.hidden = state.mode === '2d';
     if (state.mode === '2.5d') {
       note.textContent = '2.5D mode: one part per job (thickness comes from the CAD layers).';
     } else if (state.mode === 'tubing') {
       note.textContent = 'Tubing: add 1 face (mirrored onto the opposite side) or 2 faces (a distinct pattern per side).';
     } else {
-      note.textContent = 'Add as many parts as fit on the sheet.';
+      note.textContent = '';
     }
   }
 
@@ -570,8 +590,7 @@
     //    so re-importing later parts won't clobber a value the user may have adjusted.
     if (data.thickness && (state.mode === '2.5d' || state.parts.length === 0)) {
       state.thickness = data.thickness;
-      state.thickness_text = (Math.round(data.thickness * 10000) / 10000) + '"';   // shown in inches
-      var tin = $('#f-thickness'); if (tin) tin.value = state.thickness_text;       // reflect in the editable 2D field
+      renderThickness();
     }
     var p = {
       id: ++partSeq,

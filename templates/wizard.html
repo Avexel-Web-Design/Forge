@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Baywatch CAM · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='material1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='units1') }}">
 </head>
 <body data-source="{{ source }}">
     <div id="wizard"{% if source == "onshape" and not authenticated %} hidden{% endif %}>
@@ -58,11 +58,14 @@
                     </div>
                 </fieldset>
 
-                <label class="field" id="thickness-field">
-                    <span id="thickness-label">Material thickness (in or mm)</span>
-                    <input type="text" id="f-thickness" inputmode="text" autocomplete="off" spellcheck="false"
-                           placeholder='e.g. 0.25" or 6mm' value="0.25">
-                </label>
+                <div class="field" id="thickness-field">
+                    <label for="f-thickness">Thickness</label>
+                    <div class="thickness-control">
+                        <input type="text" id="f-thickness" autocomplete="off" spellcheck="false" value="0.25"
+                               aria-describedby="thickness-unit">
+                        <button type="button" id="thickness-unit" aria-label="Inches, switch to millimeters">in</button>
+                    </div>
+                </div>
                 <p class="hint" id="thickness-derived" style="display:none">
                     Thickness is derived from the CAD part in 2.5D mode.
                 </p>
@@ -264,6 +267,6 @@
     {% if source == 'onshape' %}
     <script src="{{ url_for('static', filename='source_onshape.js') }}"></script>
     {% endif %}
-    <script src="{{ url_for('static', filename='wizard.js', v='material1') }}"></script>
+    <script src="{{ url_for('static', filename='wizard.js', v='units1') }}"></script>
 </body>
 </html>
