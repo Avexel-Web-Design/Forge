@@ -643,8 +643,7 @@ def _compute_dxf_outline(path):
                               for (x, y) in pocket])
     return {'width': round(width, 4), 'height': round(height, 4),
             'outline': outline, 'holes': holes, 'inner': inner,
-            'features': [{'id': key, 'options': baywatch.operations(pp, key, shape)}
-                         for key, shape in baywatch.features(pp)] if not pp.layer_data else []}
+            'features': list(baywatch.describe_features(pp, minx, miny)) if not pp.layer_data else []}
 
 
 @app.route('/session/verify', methods=['POST'])

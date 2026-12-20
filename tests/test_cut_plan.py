@@ -76,7 +76,9 @@ def test_blind_interior(client, key, op):
 
 @pytest.mark.parametrize('plan', [{}, {'h0': dict(operation='drill', depth=-.1)},
                                   {'h0': dict(operation='drill', depth=.251)},
-                                  {'h2': dict(operation='drill')}, {'outer': dict(operation='pocket')},
+                                  {'h2': dict(operation='drill')}, {'outer': dict(operation='pocket', tool='drill')},
+                                  {'p1': dict(operation='contour', tool='drill')},
+                                  {'h1': dict(operation='hole', tool='unknown')},
                                   {'unknown': dict(operation='skip')}])
 def test_reject_plan(client, plan):
     assert submit(client, plan).status_code == 400
@@ -108,3 +110,36 @@ def test_staff_only(client, monkeypatch):
     assert not client.get('/api/machine', headers=headers).json['editable']
     headers['X-Cam-Staff'] = '1'
     assert client.get('/api/machine', headers=headers).json['editable']
+
+@pytest.mark.parametrize('key,xy', [('outer', 'X4.0000 Y2.0000'), ('p1', 'X4.5000 Y2.0000'),
+                                    ('h2', 'X3.0000 Y1.0000')])
+@pytest.mark.parametrize('tool,number', [('detail', 1), ('main', 2), ('drill', 3)])
+def test_tool_sized_hole(client, key, xy, tool, number):
+    result = submit(client, {key: dict(operation='hole', tool=tool, depth=.12)})
+    assert result.status_code == 200, result.json
+    code = result.json['gcode']
+    assert re.findall(r'^M6 T(\d+)', code, re.M) == [str(number)]
+    assert 'G0 ' + xy in code
+    assert lowest_z(code) == .13
+    assert 'G83' not in code and 'PERIMETER' not in code
+
+
+@pytest.mark.parametrize('op', ['pocket', 'contour'])
+@pytest.mark.parametrize('tool,number', [('detail', '1'), ('main', '2')])
+def test_mill_choice(client, op, tool, number):
+    result = submit(client, {'outer': dict(operation=op, tool=tool, depth=.05)})
+    assert result.status_code == 200, result.json
+    code = result.json['gcode']
+    assert re.findall(r'^M6 T(\d+)', code, re.M) == [number]
+    assert ('PERIMETER' in code) == (op == 'contour')
+    assert lowest_z(code) == .2
+
+
+def test_different_tools_and_order(client):
+    result = submit(client, {'h2': dict(operation='pocket', tool='main'),
+                             'p2': dict(operation='hole'), 'p1': dict(operation='none'),
+                             'outer': dict(operation='contour', tool='detail')})
+    code = result.json['gcode']
+    assert re.findall(r'^M6 T(\d+)', code, re.M) == ['2', '3', '1']
+    assert 'PERIMETER WITH TABS' in code.split('M6 T1')[1]
+    assert 'G0 X6.5000 Y2.0000' in code

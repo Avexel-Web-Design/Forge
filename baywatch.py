@@ -4,7 +4,7 @@ from math import ceil
 from pathlib import Path
 
 import yaml
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 
 PROFILE = yaml.safe_load(Path(__file__).with_suffix('.yaml').read_text())
 MACHINE = PROFILE['machines'][PROFILE['default_machine']]
@@ -29,17 +29,42 @@ def features(pp):
         yield 'outer', pp.perimeter
 
 
-def operations(pp, key, shape):
+# Tool identities are independent of the team's configurable ATC slot numbers.
+CUTTERS = {'main': BY_GROUP['interior'], 'detail': BY_GROUP['detail'], 'drill': BY_GROUP['holes']}
+PHASES = ORDER + [('detail_perimeter', CUTTERS['detail']['number'])]
+
+
+def suggested_cut(pp, key, shape):
     if key == 'outer':
-        return ['contour', 'skip']
-    options = ['pocket', 'contour', 'skip']
-    if key.startswith('h') and abs(shape['diameter'] - BY_GROUP['holes']['diameter']) <= pp.tolerance:
-        options.insert(0, 'drill')
-    return options
+        return 'contour', 'main'
+    if key.startswith('h'):
+        if abs(shape['diameter'] - CUTTERS['drill']['diameter']) <= pp.tolerance:
+            return 'hole', 'drill'
+        small = shape['diameter'] < CUTTERS['main']['diameter'] * pp.config.min_millable_hole_multiplier
+    else:
+        inset = Polygon(shape).buffer(-CUTTERS['main']['diameter'] / 2)
+        small = inset.is_empty or inset.geom_type != 'Polygon'
+    return 'pocket', 'detail' if small else 'main'
 
 
-def drill_hole(pp, hole):
-    x, y = hole['center']
+def center(key, shape):
+    if key.startswith('h'):
+        return shape['center']
+    centroid = Polygon(shape).centroid
+    return centroid.x, centroid.y
+
+
+def describe_features(pp, minx, miny):
+    for key, shape in features(pp):
+        operation, tool = suggested_cut(pp, key, shape)
+        x, y = center(key, shape)
+        yield {'id': key, 'options': ['hole', 'pocket', 'contour', 'none'],
+               'suggested': operation, 'suggestedTool': tool,
+               'center': [round(x - minx, 5), round(y - miny, 5)]}
+
+
+def drill_hole(pp, point):
+    x, y = point
     lines = [f'G0 Z{pp.retract_height:.4f}', f'G0 X{x:.4f} Y{y:.4f}']
     steps = ceil((pp.material_top - pp.cut_depth) / pp.peck_drill_depth)
     for i in range(1, steps + 1):
@@ -63,44 +88,52 @@ def phases(pp, plan=None):
         settings = pp.machine_settings
         detail.max_slotting_depth = min(detail.max_slotting_depth, settings['detail_step'])
         main.max_slotting_depth = min(main.max_slotting_depth, settings['main_step'])
-    result = {group: [] for group, _ in ORDER}
+    result = {group: [] for group, _ in PHASES}
     result['tab_removal'] = []
     for key, shape in items.items():
         choice = plan[key] if plan is not None else {'operation': 'auto'}
-        options = operations(pp, key, shape)
-        if not isinstance(choice, dict) or choice.get('operation') not in ['auto', *options]:
+        if not isinstance(choice, dict) or choice.get('operation') not in (
+                'auto', 'hole', 'pocket', 'contour', 'none', 'skip', 'drill'):
             raise ValueError('Unsupported operation for this feature.')
         op = choice['operation']
-        if op == 'skip':
+        if op in ('none', 'skip'):
             continue
         depth = choice.get('depth')
         if depth is not None and (type(depth) not in (float, int) or not .0001 <= depth <= pp.material_top - .0001):
             raise ValueError('Enter a positive depth below stock thickness or choose Through.')
-        if op == 'auto' and (key == 'outer' or 'drill' in options):
-            op = options[0]
+        suggested, default_tool = suggested_cut(pp, key, shape)
+        if op == 'drill':  # Legacy clients requested only matching drill diameters.
+            if suggested != 'hole':
+                raise ValueError('Drill diameter does not match.')
+            op = 'hole'
+        if op == 'auto' and suggested in ('hole', 'contour'):
+            op = suggested
         hole = key.startswith('h')
-        if key == 'outer':
-            group = 'perimeter'
-        elif op == 'drill':
-            group = 'holes'
-        elif hole:
-            if shape['diameter'] < detail.min_millable_hole:
-                return {'errors': [f'{shape["diameter"]:.4f}" hole requires a smaller cutter or matching drill']}
-            group = 'detail' if shape['diameter'] < main.min_millable_hole else 'interior'
+        if op == 'hole':
+            tool = choice.get('tool', 'drill')
         else:
-            inset = Polygon(shape).buffer(-main.tool_radius)
-            group = 'detail' if inset.is_empty or inset.geom_type != 'Polygon' else 'interior'
-
-        cut = copy(detail if group == 'detail' else main)
+            tool = choice.get('tool', 'detail' if default_tool == 'drill' else default_tool)
+        if tool not in ('main', 'detail', 'drill') or (tool == 'drill' and op != 'hole'):
+            raise ValueError('The drill is only available for Hole. Choose an endmill.')
+        exterior = key == 'outer' and op == 'contour'
+        group = {'main': 'interior', 'detail': 'detail', 'drill': 'holes'}[tool]
+        if exterior:
+            group = 'detail_perimeter' if tool == 'detail' else 'perimeter'
+        cut = copy(detail if tool == 'detail' else main)
+        if hole and op != 'hole' and shape['diameter'] < cut.min_millable_hole:
+            return {'errors': [f'{shape["diameter"]:.4f}" region requires a smaller cutter or Hole.']}
         cut.holes, cut.pockets, cut.perimeter = [], [], None
         cut._pending_clearance_rapid = True
         cut._deferred_tab_positions = []
         if depth is not None:
             cut.cut_depth = pp.material_top - depth
             cut.tabs_enabled = False
-        if op == 'drill':
-            lines = drill_hole(cut, shape)
-        elif key == 'outer':
+        if op == 'hole':
+            point = center(key, shape)
+            if not hole and not Polygon(shape).contains(Point(point)):
+                raise ValueError('This region’s center falls outside its boundary. Choose another region.')
+            lines = drill_hole(cut, point)
+        elif exterior:
             cut.perimeter = shape
             lines = cut.generate_part_phases()['perimeter']
         elif op == 'contour':
@@ -119,7 +152,7 @@ def phases(pp, plan=None):
             raise ValueError('Could not generate this feature with the installed tools.')
         result[group].extend(lines)
     result['errors'] = list(pp.errors)
-    if not pp.errors and not any(result[group] for group, _ in ORDER):
+    if not pp.errors and not any(result[group] for group, _ in PHASES):
         raise ValueError('Choose at least one operation for each part.')
     return result
 
@@ -130,7 +163,7 @@ def emit(pp, lines, jobs, emit_phase):
                   f'({pp.material_name} - {pp.material_top:.4f} IN - ATC TIME EXCLUDED)',
                   'M5', 'G20', 'G90', 'G17', 'G94', 'G54'])
     active = None
-    for group, number in ORDER:
+    for group, number in PHASES:
         if not any(job.get(group) for job in jobs):
             continue
         number = pp.tool_slots.get(number, number) if hasattr(pp, 'tool_slots') else number

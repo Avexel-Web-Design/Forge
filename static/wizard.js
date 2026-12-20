@@ -593,7 +593,7 @@
       width: data.width, height: data.height,
       outline: data.outline, holes: data.holes || [], inner: data.inner || [],
       features: (data.features || []).map(function (feature) {
-        return Object.assign(feature, {operation: 'skip', depth: null});
+        return Object.assign(feature, {operation: 'none', depth: null});
       }),
       file: file,
       cx: 0, cy: 0, rotation: 0, flipped: false,
@@ -1292,7 +1292,7 @@
         file_index: i, name: p.name,
         place_x: pl.x - bb.minX, place_y: pl.y - bb.minY,
         rotation: p.rotation, mirror: !!p.flipped,
-        operations: Object.fromEntries(p.features.map(f => [f.id, {operation: f.operation, depth: f.depth}])),
+        operations: Object.fromEntries(p.features.map(f => [f.id, {operation: f.operation, tool: f.tool, depth: f.depth}])),
       });
       fd.append('file_' + i, p.file, p.name + '.dxf');
     });
@@ -1504,10 +1504,21 @@
   /* ----------------------------------------------------------------- init */
   // Each feature belongs to the original DXF, independent of its sheet placement.
   var activePart;
+  let lastMill = 'main';
+  try {
+    if (localStorage.getItem('baywatch.endmill') === 'detail') lastMill = 'detail';
+  } catch {} // Embedded panels may restrict storage.
+  function chooseOperation(feature, op) {
+    if (feature.operation === op) return;
+    feature.operation = op;
+    feature.tool = op === 'hole' ? 'drill' : op === 'none' ? null : lastMill;
+  }
+
   function renderToolpaths(part = activePart) {
     activePart = state.parts.includes(part) ? part : state.parts[0];
     part = activePart;
     const picker = $('#part-picker'), drawing = $('#feature-drawing'), list = $('#feature-list');
+    list.scrollTop = 0;
     picker.replaceChildren();
     drawing.replaceChildren();
     list.replaceChildren();
@@ -1524,22 +1535,24 @@
     state.parts.forEach((p, i) => button(picker, (i + 1) + ' · ' + p.name, () => renderToolpaths(p), p === part));
     const unit = state.thicknessUnit, factor = unit === 'mm' ? 25.4 : 1;
     const format = inches => Number((inches * factor).toFixed(6));
-    $('#cut-guide').textContent = 'Depth from top · ' + format(state.thickness) + ' ' + unit + ' stock';
     const pad = Math.max(part.width, part.height) * .08;
     drawing.setAttribute('viewBox', [-pad, -pad, part.width + 2 * pad, part.height + 2 * pad].join(' '));
     function count() {
-      const n = part.features.filter(f => f.operation !== 'skip').length;
+      const n = part.features.filter(f => f.operation !== 'none').length;
       $('#cut-count').textContent = n + ' of ' + part.features.length + ' selected';
     }
     function bulk(enable) {
       part.features.forEach(f => {
-        f.operation = enable ? f.options[0] : 'skip';
+        f.operation = enable ? f.suggested : 'none';
+        f.tool = enable ? f.suggestedTool : null;
         f.depth = null;
       });
       renderToolpaths(part);
     }
     $('#auto-cuts').onclick = () => bulk(true);
     $('#clear-cuts').onclick = () => bulk(false);
+    const markers = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    markers.classList.add('bore-markers');
     let holeIndex = 0, pocketIndex = 0;
     part.features.forEach((feature, index) => {
       const outer = feature.id === 'outer';
@@ -1556,10 +1569,14 @@
       shape.setAttribute('vector-effect', 'non-scaling-stroke');
       if (outer) drawing.prepend(shape);
       else drawing.append(shape);
+      const bore = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      bore.setAttribute('cx', feature.center[0]);
+      bore.setAttribute('cy', part.height - feature.center[1]);
+      bore.setAttribute('vector-effect', 'non-scaling-stroke');
       const row = document.createElement('div');
       row.className = 'feature-row';
-      row.innerHTML = '<strong></strong><div class="operation"></div><div class="depth"></div>';
-      const label = outer ? 'Outer profile' : hole ? 'Hole ' + holeIndex + ' · Ø ' + format(hole.r * 2) + ' ' + unit : 'Region ' + pocketIndex;
+      row.innerHTML = '<strong></strong><div class="operation"></div><div class="tool-choice"></div><div class="depth"></div>';
+      const label = 'Region ' + (index + 1) + (hole ? ' · Ø ' + format(hole.r * 2) + ' ' + unit : '');
       row.firstChild.textContent = label;
       list.append(row);
       function highlight() {
@@ -1575,6 +1592,20 @@
         row.querySelector('[aria-pressed=true]').focus({preventScroll: true});
       };
       const ops = row.querySelector('.operation'), depth = row.querySelector('.depth');
+      const tools = row.querySelector('.tool-choice');
+      tools.setAttribute('role', 'group');
+      tools.setAttribute('aria-label', label + ' tool');
+      for (const [key, name] of [['detail', '⅛″ endmill'], ['main', '¼″ endmill'], ['drill', '.201″ drill']]) {
+        const toolButton = button(tools, name, () => {
+          feature.tool = key;
+          if (key !== 'drill') {
+            lastMill = key;
+            try { localStorage.setItem('baywatch.endmill', key); } catch {}
+          }
+          sync();
+        }, false);
+        toolButton.value = key;
+      }
       const field = document.createElement('input');
       field.type = 'text';
       field.inputMode = 'decimal';
@@ -1597,11 +1628,21 @@
         sync();
         field.focus();
       }, false);
-      depth.append(field);
+      const suffix = document.createElement('span');
+      suffix.textContent = unit;
+      depth.append(field, suffix);
       function sync() {
-        shape.classList.toggle('enabled', feature.operation !== 'skip');
-        depth.hidden = feature.operation === 'skip';
-        field.hidden = feature.depth == null;
+        shape.classList.toggle('enabled', feature.operation !== 'none');
+        if (feature.operation === 'hole') {
+          bore.setAttribute('r', {drill: .201, main: .25, detail: .125}[feature.tool] / 2);
+          markers.append(bore);
+        } else bore.remove();
+        tools.hidden = depth.hidden = feature.operation === 'none';
+        for (const el of tools.children) {
+          el.hidden = el.value === 'drill' && feature.operation !== 'hole';
+          el.setAttribute('aria-pressed', String(feature.tool === el.value));
+        }
+        suffix.hidden = field.hidden = feature.depth == null;
         through.setAttribute('aria-pressed', String(field.hidden));
         custom.setAttribute('aria-pressed', String(!field.hidden));
         for (const el of ops.children) el.setAttribute('aria-pressed', String(feature.operation === el.value));
@@ -1609,7 +1650,7 @@
       }
       feature.options.forEach(op => {
         const el = button(ops, op[0].toUpperCase() + op.slice(1), () => {
-          feature.operation = op;
+          chooseOperation(feature, op);
           sync();
         }, false);
         el.value = op;
@@ -1617,6 +1658,7 @@
       sync();
       if (!index) highlight();
     });
+    drawing.append(markers);
     count();
   }
 
@@ -1626,7 +1668,7 @@
 
   function validateCuts() {
     for (const part of state.parts) {
-      const enabled = part.features.filter(f => f.operation !== 'skip');
+      const enabled = part.features.filter(f => f.operation !== 'none');
       const invalid = enabled.find(f => !validDepth(f));
       if (!enabled.length || invalid) {
         renderToolpaths(part);
@@ -1636,6 +1678,7 @@
         if (invalid) {
           const row = $('#feature-list').children[part.features.indexOf(invalid)];
           row.querySelector('input').classList.add('invalid');
+          row.scrollIntoView({block: 'nearest'});
         }
         return false;
       }

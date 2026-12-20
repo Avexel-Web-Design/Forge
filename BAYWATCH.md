@@ -15,7 +15,7 @@ Open http://127.0.0.1:7790/ and upload baywatch-coupon.dxf twice. Set thickness 
 
 ## Planning cuts
 
-Every feature starts on Skip. Pick a part, then select a feature in the drawing or list. Drill uses the matching .201-inch drill. Pocket clears the inside. Contour follows an inside edge or the outside profile. Depth is measured down from the top of the stock in your Setup units. Through uses the shared wasteboard penetration. Blind cuts stop above the wasteboard and omit tabs. Auto assign resets the selected part to through cuts for every feature.
+Every region starts on None. Pick a part, then select a region in the drawing or list. Hole pecks one tool-sized bore at the area centroid regardless of the DXF diameter. It defaults to the .201-inch drill and can use either endmill. Confirm the endmill supports straight plunges before machine testing. Pocket and Contour remember the last endmill selected in this browser. The drill is available only for Hole. Pocket clears the inside. Contour follows an inside edge or the outside profile. Depth is measured down from the top of the stock in your Setup units. Through uses the shared wasteboard penetration. Blind cuts stop above the wasteboard and omit tabs. Auto assign resets the selected part to through cuts for every feature.
 
 The gear opens Machine settings. Dashboard captains, coaches and mentors can save changes. Other members have read-only access. The hosted site stores one versioned settings record in the team Durable Object. Local simulation uses a separate SQLite database. Each generation reads the latest record. Regenerate existing programs after a settings change. The three tool types and diameters are fixed. Tool numbers, maximum contour pass depths, drill peck depth and wasteboard penetration are editable. The material preset can further limit each pass.
 
@@ -27,7 +27,7 @@ Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by
 
 G54 XY is the lower-left of the combined part bounds. The cutter extends outside those bounds. Allow extra stock, work offset and fixture clearance. Z zero is the spoilboard. The draft specifies 0.008 inch overcut. Parking and automatic tab removal are off. The firmware macro owns length compensation. No G43 or G49 is sent.
 
-The server loads baywatch.yaml at startup. Slotting depth is absolute inches per contour pass. Pockets use the inherited clearing strategy. Detail routing selects whole narrow or split pockets and smaller millable circles. It does not rest-machine tight corners in larger pockets. Only .201-inch circles within .0001 inch use the drill. Other circles below .150 inch are rejected. Material feeds are shared across tools until individually qualified.
+The server loads baywatch.yaml at startup. Slotting depth is absolute inches per contour pass. Pockets use the inherited clearing strategy. Detail routing selects whole narrow or split pockets and smaller millable circles. It does not rest-machine tight corners in larger pockets. Auto assign uses the drill for .201-inch circles within .0001 inch. Milling a circular region requires at least 1.2 times the selected tool diameter. Material feeds are shared across tools until individually qualified.
 
 ## Cloudflare website
 

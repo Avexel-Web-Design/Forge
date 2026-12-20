@@ -483,13 +483,12 @@ input { accent-color: var(--accent); }
 }
 #machine-link svg { display: block; margin: auto; }
 #machine-link:hover { background: var(--panel-2); }
-#part-picker, .operation, .depth:not([hidden]), .cut-summary {
+#part-picker, .operation, .tool-choice:not([hidden]), .depth:not([hidden]), .cut-summary {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-#part-picker { margin-bottom: 18px; }
 #part-picker button, .feature-row button {
   font: inherit;
   font-size: 13px;
@@ -501,31 +500,52 @@ input { accent-color: var(--accent); }
   padding: 7px 11px;
   overflow-wrap: anywhere;
 }
-#part-picker button[aria-pressed=true], .operation button[aria-pressed=true]:not([value=skip]) {
+#part-picker button[aria-pressed=true], .operation button[aria-pressed=true]:not([value=none]) {
   background: var(--accent);
   color: var(--accent-ink);
   border-color: var(--accent);
 }
 .feature-row button[aria-pressed=true] { border-color: var(--ink); }
-.planner { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
-.feature-map { position: sticky; top: 0; }
+.step[data-step="toolpaths"]:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+#part-picker {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  flex: none;
+  margin-bottom: 12px;
+}
+#part-picker button { white-space: nowrap; }
+.planner {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 24px;
+}
+.feature-map { display: flex; flex-direction: column; min-height: 0; }
+#feature-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.tool-choice button { font-size: 12px; }
 #feature-drawing {
   display: block;
   width: 100%;
-  height: clamp(180px, 100dvh - 320px, 560px);
+  flex: 1;
+  min-height: 0;
   background: #0a0a0b;
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-#feature-drawing > * { stroke: #888; stroke-width: 1.5; fill: #171717; cursor: pointer; }
+#feature-drawing > :is(path, circle) { stroke: #888; stroke-width: 1.5; fill: #171717; cursor: pointer; }
 #feature-drawing .enabled { stroke: white; }
-#feature-drawing :is(.selected, :hover) { stroke: #ff6b00; stroke-width: 3; fill: #39200e; }
+#feature-drawing > :is(.selected, :hover) { stroke: #ff6b00; stroke-width: 3; fill: #39200e; }
 .cut-summary { margin-top: 12px; }
 #cut-count { margin-right: auto; font-size: 13px; }
-#cut-guide { margin: 0 0 10px; }
 .feature-row { padding: 14px; border-left: 2px solid transparent; border-bottom: 1px solid var(--line); }
 .feature-row.selected { background: var(--panel); border-left-color: var(--accent); }
-.operation, .depth { margin-top: 10px; }
+.operation, .tool-choice, .depth { margin-top: 10px; }
 .depth input { width: 110px; padding: 6px 8px; font-size: 13px; }
 #machine-form { max-width: 760px; }
 #machine-form fieldset { border: 0; margin: 26px 0; padding: 0; min-width: 0; }
@@ -535,18 +555,21 @@ input { accent-color: var(--accent); }
 #machine-form input:disabled { opacity: .8; }
 .tool-settings { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line); }
 @media (max-width: 800px) {
-  .planner { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .feature-map { background: var(--bg); padding-bottom: 8px; z-index: 1; }
-  #feature-drawing { height: 28dvh; }
+  .planner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 40%) minmax(0, 1fr);
+    gap: 12px;
+  }
   .feature-row { padding: 12px 6px; }
   .feature-row button { padding-inline: 8px; }
   .tool-settings { grid-template-columns: 1fr 1fr; }
   .tool-settings strong { grid-column: 1 / -1; }
 }
 
-@media (max-width: 800px) and (min-height: 580px) {
-  .feature-row { scroll-margin-top: calc(28dvh + 70px); }
+@media (max-height: 500px) and (min-width: 580px) {
+  .planner { grid-template-columns: 2fr 3fr; grid-template-rows: minmax(0, 1fr); }
+  .cut-summary { margin-top: 4px; }
+  #cut-count { font-size: 11px; }
 }
-@media (max-height: 579px) {
-  .feature-map { position: static; }
-}
+
+#feature-drawing .bore-markers { pointer-events: none; stroke: #ff6b00; stroke-width: 1.5; fill: #ff6b0066; }
