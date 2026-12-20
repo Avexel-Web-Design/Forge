@@ -125,7 +125,9 @@ def test_hosted_budget(monkeypatch):
     assert send.call_count == onshape_budget.usage() == 2
 
 @pytest.mark.parametrize('diameter,op,tool', [
-    (.09, 'hole', 'drill'), (.125, 'hole', 'detail'), (.1251, 'hole', 'drill'),
+    (.09, 'hole', 'detail'), (.125, 'hole', 'detail'), (.1251, 'hole', 'detail'),
+    (.163, 'hole', 'detail'), (.16301, 'hole', 'drill'),
+    (.2255, 'hole', 'drill'), (.22551, 'hole', 'main'),
     (.18, 'hole', 'drill'), (.201, 'hole', 'drill'), (.25, 'hole', 'main'),
     (.25001, 'pocket', 'detail'), (.5, 'pocket', 'main')])
 def test_circle_defaults(diameter, op, tool):
@@ -135,6 +137,7 @@ def test_circle_defaults(diameter, op, tool):
         session['app_verified'] = True
     data = client.post('/part-outline', data={'file': (sheet(diameter), 'plate.dxf')}).json
     item = next(f for f in data['features'] if f['id'] == 'h1')
+    assert item['holeTool'] == (tool if op == 'hole' else 'main')
     assert (item['suggested'], item['suggestedTool']) == (op, tool)
     code = submit(diameter=diameter).json['gcode']
     if op == 'hole':

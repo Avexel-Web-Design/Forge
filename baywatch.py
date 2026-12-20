@@ -34,6 +34,17 @@ CUTTERS = {'main': BY_GROUP['interior'], 'detail': BY_GROUP['detail'], 'drill': 
 PHASES = ORDER + [('detail_perimeter', CUTTERS['detail']['number'])]
 
 
+def hole_tool(key, shape):
+    if not key.startswith('h'):
+        return 'drill'
+    # Break equal-distance ties toward the smaller cutter.
+    diameter = round(shape['diameter'], 10)
+    def distance(name):
+        size = CUTTERS[name]['diameter']
+        return round(abs(size - diameter), 10), size
+    return min(CUTTERS, key=distance)
+
+
 def suggested_cut(pp, key, shape):
     if key == 'outer':
         return 'contour', 'main'
@@ -41,7 +52,7 @@ def suggested_cut(pp, key, shape):
         # Ignore only floating-point noise from converting metric DXFs.
         diameter = round(shape['diameter'], 10)
         if diameter <= .25:
-            return 'hole', {.125: 'detail', .25: 'main'}.get(diameter, 'drill')
+            return 'hole', hole_tool(key, shape)
         small = shape['diameter'] < CUTTERS['main']['diameter'] * pp.config.min_millable_hole_multiplier
     else:
         inset = Polygon(shape).buffer(-CUTTERS['main']['diameter'] / 2)
@@ -61,7 +72,7 @@ def describe_features(pp, minx, miny):
         operation, tool = suggested_cut(pp, key, shape)
         x, y = center(key, shape)
         yield {'id': key, 'options': ['hole', 'pocket', 'contour', 'none'],
-               'suggested': operation, 'suggestedTool': tool,
+               'suggested': operation, 'suggestedTool': tool, 'holeTool': hole_tool(key, shape),
                'center': [round(x - minx, 5), round(y - miny, 5)]}
 
 
@@ -112,7 +123,7 @@ def phases(pp, plan=None):
             op = suggested
         hole = key.startswith('h')
         if op == 'hole':
-            tool = choice.get('tool', default_tool if suggested == 'hole' else 'drill')
+            tool = choice.get('tool', hole_tool(key, shape))
         else:
             tool = choice.get('tool', 'detail' if default_tool == 'drill' else default_tool)
         if tool not in ('main', 'detail', 'drill') or (tool == 'drill' and op != 'hole'):

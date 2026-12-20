@@ -1831,7 +1831,7 @@
   function chooseOperation(feature, op) {
     if (feature.operation === op) return;
     feature.operation = op;
-    const holeTool = feature.suggested === 'hole' ? feature.suggestedTool : 'drill';
+    const holeTool = feature.holeTool || 'drill';
     feature.tool = op === 'hole' ? holeTool : op === 'none' ? null : lastMill;
   }
 
