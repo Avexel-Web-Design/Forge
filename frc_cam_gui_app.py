@@ -1088,7 +1088,7 @@ def process_job():
         except (ValueError, TypeError):
             return jsonify({'error': 'Invalid job JSON'}), 400
 
-        order = job.get('tool_order', list(baywatch.CUTTERS))
+        order = job.get('tool_order', ['drill', 'main', 'detail'])
         if (not isinstance(order, list) or not all(isinstance(t, str) for t in order)
                 or sorted(order) != sorted(baywatch.CUTTERS)):
             return jsonify({'error': 'Choose each tool exactly once.'}), 400

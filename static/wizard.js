@@ -875,17 +875,18 @@
     }
 
     const drag = canvasState.action;
-    if (drag?.type === 'drag' && (drag.centerX || drag.centerY)) {
+    if (drag?.type === 'drag' && (drag.guideX != null || drag.guideY != null)) {
       const [left, bottom] = worldToCanvas(bb.minX, bb.minY);
       const [right, top] = worldToCanvas(bb.maxX, bb.maxY);
-      const midX = (left + right) / 2, midY = (bottom + top) / 2;
+      const midX = drag.guideX != null ? worldToCanvas(bb.minX + drag.guideX, 0)[0] : 0;
+      const midY = drag.guideY != null ? worldToCanvas(0, bb.minY + drag.guideY)[1] : 0;
       ctx.save();
       ctx.strokeStyle = col.accent;
       ctx.setLineDash([6, 4]);
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      if (drag.centerX) { ctx.moveTo(midX, top - 10); ctx.lineTo(midX, bottom + 10); }
-      if (drag.centerY) { ctx.moveTo(left - 10, midY); ctx.lineTo(right + 10, midY); }
+      if (drag.guideX != null) { ctx.moveTo(midX, top - 10); ctx.lineTo(midX, bottom + 10); }
+      if (drag.guideY != null) { ctx.moveTo(left - 10, midY); ctx.lineTo(right + 10, midY); }
       ctx.stroke();
       ctx.restore();
     }
@@ -1241,13 +1242,20 @@
         const box = act.bounds;
         const stock = state.stock;
         const radius = 8 / canvasState.scale;
-        const centerDx = (stock.width - box.minX - box.maxX) / 2;
-        const centerDy = (stock.height - box.minY - box.maxY) / 2;
         const snap = stock.custom && snapEnabled && !e.altKey;
-        act.centerX = snap && Math.abs(dx - centerDx) <= radius;
-        act.centerY = snap && Math.abs(dy - centerDy) <= radius;
-        if (act.centerX) dx = centerDx;
-        if (act.centerY) dy = centerDy;
+        // Snap the selection's edges to the sheet edges, or its middle to the sheet's middle.
+        // Each candidate is [offset, stock-relative line to draw as a guide].
+        function snapAxis(d, lo, hi, size) {
+          if (!snap) return [d, null];
+          let best = null, bestDist = radius;
+          [[-lo, 0], [size - hi, size], [(size - lo - hi) / 2, size / 2]].forEach(function (c) {
+            const dist = Math.abs(d - c[0]);
+            if (dist <= bestDist) { best = c; bestDist = dist; }
+          });
+          return best || [d, null];
+        }
+        [dx, act.guideX] = snapAxis(dx, box.minX, box.maxX, stock.width);
+        [dy, act.guideY] = snapAxis(dy, box.minY, box.maxY, stock.height);
         act.snap.forEach(function (s) { s.p.cx = s.cx + dx; s.p.cy = s.cy + dy; });
       } else if (act.type === 'rotate') {
         var cur = Math.atan2(w[1] - act.pivot[1], w[0] - act.pivot[0]);
@@ -1862,7 +1870,7 @@
     feature.tool = op === 'hole' ? holeTool : op === 'none' ? null : lastMill;
   }
 
-  const toolOrder = ['main', 'detail', 'drill'];
+  const toolOrder = ['drill', 'main', 'detail'];
   const toolLabels = {main: '.25″', detail: '.125″', drill: '.201″ drill'};
 
   function renderToolOrder() {
