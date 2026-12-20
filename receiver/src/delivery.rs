@@ -11,6 +11,7 @@ use std::{
 pub struct Reply {
     pub id: String,
     pub folder: String,
+    pub original: String,
     pub name: String,
     pub chunks: Vec<String>,
     pub secret: String,
@@ -55,6 +56,60 @@ fn component(s: &str) -> String {
     } else {
         clean.to_owned()
     }
+}
+
+// Existing receivers did not mark their directories. Only move a directory
+// whose entire contents match the receiver's generated filenames.
+pub fn rename_folder(root: &Path, original: &str, destination: &str) -> io::Result<()> {
+    if component(original) != original || component(destination) != destination {
+        return Err(io::Error::other(
+            "Folder name requires Windows character substitutions",
+        ));
+    }
+    let from = root.join(original);
+    let to = root.join(destination);
+    let info = match fs::symlink_metadata(&from) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if info.file_attributes() & 0x400 != 0 {
+            return Err(io::Error::other("Folder is a reparse point"));
+        }
+    }
+    if !info.is_dir() || from.canonicalize()?.parent() != Some(root.canonicalize()?.as_path()) {
+        return Err(io::Error::other("Not a local project directory"));
+    }
+    match fs::symlink_metadata(&to) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Ok(_)
+            if original.eq_ignore_ascii_case(destination)
+                && from.canonicalize()? == to.canonicalize()? => {}
+        Ok(_) => return Err(io::Error::other("Destination already exists")),
+        Err(e) => return Err(e),
+    }
+    let mut found = false;
+    for entry in fs::read_dir(&from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let generated = name
+            .to_str()
+            .and_then(|n| n.strip_suffix(".nc"))
+            .and_then(|n| n.rsplit_once('-'))
+            .is_some_and(|(_, suffix)| {
+                suffix.len() == 8 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        if !entry.file_type()?.is_file() || !generated {
+            return Err(io::Error::other("Folder contains other files"));
+        }
+        found = true;
+    }
+    if found {
+        fs::rename(from, to)?;
+    }
+    Ok(())
 }
 
 pub fn save(root: &Path, job: &Reply) -> io::Result<PathBuf> {
@@ -118,6 +173,28 @@ mod tests {
             assert_eq!(component(raw), want);
         }
     }
+    #[test]
+    fn rename_guards() {
+        let root = std::env::temp_dir().join(format!("bw-rename-{}", std::process::id()));
+        let old = root.join("Arm");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("Plate-1234abcd.nc"), b"code").unwrap();
+        assert!(rename_folder(&root, "Arm", "../escape").is_err());
+        fs::write(old.join("notes.txt"), b"notes").unwrap();
+        assert!(rename_folder(&root, "Arm", "Links").is_err());
+        fs::remove_file(old.join("notes.txt")).unwrap();
+        fs::create_dir(root.join("Links")).unwrap();
+        assert!(rename_folder(&root, "Arm", "Links").is_err());
+        fs::remove_dir(root.join("Links")).unwrap();
+        rename_folder(&root, "Arm", "Links").unwrap();
+        rename_folder(&root, "Arm", "Links").unwrap();
+        assert_eq!(
+            fs::read(root.join("Links/Plate-1234abcd.nc")).unwrap(),
+            b"code"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn delivery_and_retry() {
         let dir = std::env::temp_dir().join(format!("bw-test-{}", std::process::id()));

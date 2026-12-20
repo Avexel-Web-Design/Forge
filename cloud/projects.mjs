@@ -41,6 +41,24 @@ export function projectStore(storage) {
       data.folder = project.folder;
       return json({project,data});
     }
+    if (method === 'PATCH' && pathname === '/api/projects/folders') {
+      const {original,name} = await request.json();
+      if (!valid(original) || !valid(name)) return error('Enter a folder name.');
+      const next = name.trim();
+      return storage.transactionSync(() => {
+        if (!query('SELECT 1 FROM folders WHERE name=? COLLATE BINARY',original).length)
+          return error('Folder changed. Reload the library.',409);
+        if (next === original) return json({ok:true});
+        if (query('SELECT 1 FROM folders WHERE name=? AND name<>? COLLATE BINARY',next,original).length)
+          return error('A folder with that name already exists.',409);
+        query('UPDATE folders SET name=? WHERE name=?',next,original);
+        query('UPDATE projects SET folder=? WHERE folder=?',next,original);
+        query('UPDATE deliveries SET folder=? WHERE folder=? AND delivered IS NULL',next,original);
+        if (query('SELECT secret FROM receiver')[0].secret)
+          query('INSERT INTO folder_moves VALUES(?,?,?)',crypto.randomUUID(),original,next);
+        return json({ok:true});
+      });
+    }
     if (method === 'DELETE') {
       if (pathname === '/api/projects/folders') {
         const name = searchParams.get('name');
@@ -85,7 +103,8 @@ export function projectStore(storage) {
       const current = id && find();
       if (id && (!current || current.revision !== Number(form.get('revision')))) return conflict();
       // A folder can be removed while an editor is open or uploading files.
-      const folder = query('SELECT name FROM folders WHERE name=?',data.folder)[0]?.name || '';
+      const folder = current && form.get('previousFolder') === data.folder
+        ? current.folder : query('SELECT name FROM folders WHERE name=?',data.folder)[0]?.name || '';
       const revision = (current?.revision || 0)+1, now = Date.now();
       for (const [hash,bytes] of files) {
         for (let i=0;i<bytes.byteLength;i+=500000)

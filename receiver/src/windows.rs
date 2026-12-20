@@ -53,6 +53,7 @@ fn icon() -> TrayIcon {
 fn exchange(agent: &Agent, key: &str, ack: &str) -> Result<Reply> {
     let mut req = agent
         .post(ENDPOINT)
+        .header("X-Folder-Moves", "1")
         .header("Authorization", format!("Bearer {key}"));
     if !ack.is_empty() {
         req = req.header("X-Delivered", ack);
@@ -206,7 +207,23 @@ pub fn run() -> Result<()> {
                 Err(_) => "Offline · retrying".to_owned(),
                 Ok(job) => {
                     ack.clear();
-                    if job.id.is_empty() {
+                    if !job.original.is_empty() && valid_id(&job.id) {
+                        if let Err(error) =
+                            crate::delivery::rename_folder(&dir, &job.original, &job.folder)
+                        {
+                            notify(
+                                &job.id,
+                                &format!(
+                                    "Skipped rename of {} to {}: {error}",
+                                    job.original, job.folder
+                                ),
+                            );
+                        }
+                        // A local conflict must not block new programs.
+                        ack = job.id;
+                        delay = Duration::ZERO;
+                        "Connected · AltMill".to_owned()
+                    } else if job.id.is_empty() {
                         "Connected · AltMill".to_owned()
                     } else {
                         match save(&dir, &job) {

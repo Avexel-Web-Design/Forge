@@ -31,9 +31,10 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     select.replaceChildren(new Option('No folder',''), ...folders.map(f => new Option(f,f)));
     select.value = value || '';
   }
-  async function publish(key, revision, data, files = []) {
+  async function publish(key, revision, data, files = [], previousFolder) {
     const form = new FormData();
     form.set('revision',revision);
+    if (previousFolder !== undefined) form.set('previousFolder',previousFolder);
     form.set('data',JSON.stringify(data));
     for (const [hash,file] of files) form.set(hash,new Blob([await file.arrayBuffer()]),'part.dxf');
     return api(endpoint(key), {method:'POST', body:form});
@@ -79,6 +80,7 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     }
     $('delete-folder').onclick = () => {
       if (!folder) return;
+      entry.hidden = true;
       confirm.querySelector('span').textContent = 'Delete “'+folder+'”? Its projects will no longer be in a folder.';
       confirm.hidden = false;
       $('cancel-folder-delete').focus();
@@ -100,15 +102,19 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       } catch (error) { report(error.message); }
     };
     function create(kind) {
+      confirm.hidden = true;
       entry.hidden = false;
+      entry.querySelector('.primary').textContent = kind === 'Rename' ? 'Rename' : 'Create';
+      entry.dataset.original = folder;
       entry.dataset.kind = kind;
-      $('entry-folder').hidden = kind === 'Folder' || !catalog.folders.length;
+      $('entry-folder').hidden = kind !== 'Project' || !catalog.folders.length;
       chooseFolder(folder || '');
-      $('entry-name').value = '';
+      $('entry-name').value = kind === 'Rename' ? folder : '';
       $('entry-name').placeholder = kind + ' name';
-      $('entry-name').focus();
+      $('entry-name').select();
     }
     $('add-project').onclick = () => create('Project');
+    $('rename-folder').onclick = () => create('Rename');
     $('add-folder').onclick = () => create('Folder');
     $('cancel-entry').onclick = () => { entry.hidden = true; };
     entry.onsubmit = async event => {
@@ -118,8 +124,10 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
       const submit = entry.querySelector('.primary');
       submit.disabled = true;
       try {
-        if (entry.dataset.kind === 'Folder') {
-          await api('/api/projects/folders',{method:'POST',body:JSON.stringify({name})});
+        if (entry.dataset.kind !== 'Project') {
+          const rename = entry.dataset.kind === 'Rename';
+          await api('/api/projects/folders',{method:rename ? 'PATCH' : 'POST',
+            body:JSON.stringify({name,original:entry.dataset.original})});
           catalog = await api(endpoint());
           folder = catalog.folders.find(f => f.toLowerCase() === name.toLowerCase());
           search.value = '';
@@ -134,6 +142,8 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
     };
     function render() {
       confirm.hidden = true;
+      if (entry.dataset.kind === 'Rename') entry.hidden = true;
+      $('rename-folder').hidden = !folder;
       $('delete-folder').hidden = !folder;
       $('folders').closest('.folder-row').hidden = !catalog.folders.length;
       const list = $('projects'), folders = $('folders');
@@ -241,10 +251,12 @@ window.teamProjects = async function ({snapshot, restore, preview}) {
         if (!files.has(part.hash)) uploads.set(part.hash,file);
       }
       if (copy) data.name = data.name.slice(0,93)+' (copy)';
-      const result = await publish(copy ? null : id, revision, data, uploads);
+      const result = await publish(copy ? null : id, revision, data, uploads, JSON.parse(saved).folder);
       if (copy) { location.assign(url(result.id)); return true; }
       for (const [hash,file] of uploads) files.set(hash,file);
       if (result.folder !== data.folder && folder.value === data.folder) {
+        if (result.folder && !Array.from(folder.options).some(o => o.value === result.folder))
+          folder.add(new Option(result.folder,result.folder));
         folder.value = result.folder;
         saved = JSON.stringify({...JSON.parse(current),folder:result.folder});
       } else saved = current;

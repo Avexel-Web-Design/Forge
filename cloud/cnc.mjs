@@ -34,6 +34,7 @@ export async function enqueue(req, origin, store) {
 }
 
 export function cncStore(q, storage) {
+  q('CREATE TABLE IF NOT EXISTS folder_moves (id TEXT PRIMARY KEY, original TEXT, destination TEXT)');
   q(
     'CREATE TABLE IF NOT EXISTS receiver (slot INTEGER PRIMARY KEY, code TEXT, expires INTEGER, secret TEXT, seen INTEGER DEFAULT 0)',
   );
@@ -72,12 +73,18 @@ export function cncStore(q, storage) {
       const ack = req.headers.get('X-Delivered');
       if (ack)
         storage.transactionSync(() => {
+          q('DELETE FROM folder_moves WHERE id=?', ack);
           q('UPDATE deliveries SET delivered=? WHERE id=? AND delivered IS NULL', Date.now(), ack);
           q('DELETE FROM programs WHERE id=?', ack);
           q(
             'DELETE FROM deliveries WHERE id IN (SELECT id FROM deliveries WHERE delivered IS NOT NULL ORDER BY delivered DESC LIMIT -1 OFFSET 100)',
           );
         });
+      // Older receivers only understand file deliveries.
+      if (req.headers.get('X-Folder-Moves') === '1') {
+        const [move] = q('SELECT * FROM folder_moves ORDER BY rowid LIMIT 1');
+        if (move) return reply({id:move.id,original:move.original,folder:move.destination});
+      }
       const [job] = q(
         'SELECT id,folder,name FROM deliveries WHERE delivered IS NULL ORDER BY rowid LIMIT 1',
       );

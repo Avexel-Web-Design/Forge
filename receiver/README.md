@@ -32,8 +32,22 @@ to allow retries. Files already received remain on disk.
 The receiver polls over outbound HTTPS every ten seconds. Windows can suppress
 notifications. The tray and Preview show status independently. A receiver
 appears offline after 45 seconds without contact. Up to 25 programs of up to
-4 MiB each can wait offline. Queued programs retain their original folder
-and contents even if settings or projects subsequently change.
+4 MiB each can wait offline. Queued programs retain their contents. Renaming
+a folder in CAM updates the destination of pending programs.
+
+## Folder renames in 0.2.0
+
+Exit the old receiver, replace the executable in the same location and start
+it again. Pairing is preserved. Select a folder in Team projects and click
+the pencil beside the trash can. The paired receiver processes renames on
+its next connection, including changes made while offline.
+
+Only nonempty directories directly under Incoming containing exclusively
+receiver-style files (names ending in a hyphen, eight hex digits and .nc)
+are renamed. The receiver skips conflicts, links and names requiring Windows
+character substitutions. Check Windows notifications for skipped renames
+and resolve them manually. Renames never merge folders. Deleting a folder
+in CAM does not delete laptop files.
 
 To disconnect, select **Revoke access** in the same Preview panel.
 Pending jobs remain for the next paired laptop. To remove the app, disable

@@ -50,6 +50,21 @@ test('AltMill pairing, checked download, folder snapshot, retries, acknowledgeme
   assert.equal((await (await device(secret)).json()).id, queued.id);
   assert.deepEqual(await (await device(secret, queued.id)).json(), {});
   assert.ok((await status()).jobs[0].delivered);
+  await send(revision);
+  const rename = (original,name) => store(new Request(base+'projects/folders',{
+    method:'PATCH',headers:member,body:JSON.stringify({original,name})
+  }));
+  await post('projects/folders',staff,JSON.stringify({name:'Other'}));
+  assert.equal((await rename('Arm','other')).status,409);
+  assert.equal((await rename('Arm','Links')).status,200);
+  assert.equal((await rename('Arm','Stale')).status,409);
+  assert.equal((await (await device(secret)).json()).folder,'Links');
+  const poll = ack => post('cnc/device',{Authorization:'Bearer '+secret,'X-Folder-Moves':'1','X-Delivered':ack});
+  const move = await (await poll('')).json();
+  assert.equal(move.original,'Arm');
+  assert.equal(move.folder,'Links');
+  assert.equal((await (await poll('')).json()).id,move.id);
+  assert.equal((await (await poll(move.id)).json()).name,'Plate.nc');
   await post('cnc/revoke');
   assert.equal((await device(secret)).status, 403);
 });

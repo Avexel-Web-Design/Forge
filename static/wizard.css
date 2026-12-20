@@ -707,12 +707,14 @@ input { accent-color: var(--accent); }
   flex-basis: 100%; order: 1; color: var(--muted); font-size: 13px;
 }
 #entry-folder [aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
-#delete-folder {
+#folders { flex: 1; min-width: 0; }
+#rename-folder:is(:hover,:focus-visible) { color: var(--accent); }
+#rename-folder, #delete-folder {
   flex: none; width: 38px; height: 38px; border: 0; border-radius: 8px;
   background: transparent; color: var(--muted); cursor: pointer;
 }
-#delete-folder[hidden] { display: block; visibility: hidden; }
-#delete-folder svg { display: block; margin: auto; }
+#rename-folder[hidden], #delete-folder[hidden] { display: block; visibility: hidden; }
+#rename-folder svg, #delete-folder svg { display: block; margin: auto; }
 #delete-folder:is(:hover,:focus-visible) { color: var(--danger); }
 #confirm-folder-delete { color: var(--danger); background: var(--panel-2); }
 #folder-confirm:not([hidden]) {

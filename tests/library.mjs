@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {connectProjects,testStore} from './project-store.mjs';
 
 const store = testStore();
-const browser = await chromium.launch({executablePath:'/usr/bin/chromium'});
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM || '/usr/bin/chromium'});
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(5500);
@@ -65,12 +65,18 @@ try {
   assert.equal(await page.isVisible('#delete-folder'),false);
   await page.getByText('Intake plates').waitFor();
   await page.locator('#folders').getByText('Robot').click();
+  await page.click('#rename-folder');
+  assert.equal(await page.inputValue('#entry-name'),'Robot');
+  await page.fill('#entry-name','Chassis');
+  await page.click('#new-entry .primary');
+  await page.locator('#folders [aria-pressed=true]').filter({hasText:'Chassis'}).waitFor();
+  await page.getByText('Intake plates').waitFor();
   await page.click('#delete-folder');
   await page.click('#cancel-folder-delete');
   assert.equal(await page.isVisible('#folder-confirm'),false);
   await page.click('#delete-folder');
   await page.click('#confirm-folder-delete');
-  await page.locator('#folders').getByText('Robot').waitFor({state:'detached'});
+  await page.locator('#folders').getByText('Chassis').waitFor({state:'detached'});
   assert.equal(await page.locator('#folders').getByText('Unfiled').count(),0);
   await page.getByText('Intake plates').waitFor();
   await page.getByText('History').click();
