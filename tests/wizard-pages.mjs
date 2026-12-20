@@ -151,6 +151,7 @@ try {
     await originAt(5, 2);
     await page.click('[data-edit=position]');
     const toolbar = await page.locator('#layout-tools').boundingBox();
+    assert.ok((await page.locator("#position-part").boundingBox()).width > (width > 800 ? 320 : 150));
     const units = await page.locator('#stock-unit').boundingBox();
     assert.ok(Math.abs(toolbar.x + toolbar.width - units.x - units.width) < 1);
     const rect = await page.locator('#layout-canvas').boundingBox();

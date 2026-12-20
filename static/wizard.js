@@ -849,9 +849,6 @@
         });
         ctx.closePath(); ctx.strokeStyle = col.muted; ctx.lineWidth = 1; ctx.stroke();
       });
-      var lc = worldToCanvas(pl.x, pl.y + pl.h);
-      ctx.fillStyle = col.ink; ctx.font = '11px sans-serif';
-      ctx.fillText(p.name + (p.flipped ? ' (flipped)' : ''), lc[0] + 3, lc[1] + 12);
     });
 
     // Selection box + rotation handle.
