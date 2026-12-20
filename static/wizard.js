@@ -1952,7 +1952,7 @@
     }
   }
 
-  function renderToolpaths(part = activePart, group = null, selected = new Set()) {
+  function renderToolpaths(part = activePart, selected = new Set()) {
     activePart = state.parts.includes(part) ? part : state.parts[0];
     part = activePart;
     const picker = $('#part-picker'), drawing = $('#feature-drawing'), list = $('#feature-list');
@@ -1978,19 +1978,24 @@
     const selector = $('#select-cuts');
     selector.innerHTML = '<span>Select all</span>';
     const groups = new Map();
+    const indicesOf = op => part.features.flatMap((f, i) => f.operation === op ? [i] : []);
+    // The selection counts as "all holes/contours/pockets" when it is exactly that set.
+    const group = selected.size ? ['hole', 'contour', 'pocket'].find(op => {
+      const all = indicesOf(op);
+      return all.length === selected.size && all.every(i => selected.has(i));
+    }) || null : null;
     for (const [op, title] of [['hole', 'Holes'], ['contour', 'Contours'], ['pocket', 'Pockets']]) {
-      const el = button(selector, title, () => renderToolpaths(part, group === op ? null : op), group === op);
+      const el = button(selector, title,
+        () => renderToolpaths(part, group === op ? new Set() : new Set(indicesOf(op))), group === op);
       el.className = 'btn small';
       el.setAttribute('aria-label', 'Select all ' + title.toLowerCase());
-      groups.set(op, el);
+      el.disabled = !part.features.some(f => f.operation === op);
+      groups.set(op, title);
     }
-    function count() {
-      renderToolOrder();
-      const n = part.features.filter(f => f.operation !== 'none').length;
-      $('#cut-count').textContent = selected.size > 1 ? selected.size + ' selected' :
-        n + ' of ' + part.features.length + ' assigned';
-      for (const [op, el] of groups) el.disabled = !part.features.some(f => f.operation === op);
-    }
+    const n = part.features.filter(f => f.operation !== 'none').length;
+    $('#cut-count').textContent = selected.size > 1 ? selected.size + ' selected' :
+      n + ' of ' + part.features.length + ' assigned';
+    renderToolOrder();
     function bulk(enable) {
       part.features.forEach(f => {
         f.operation = enable ? f.suggested : 'none';
@@ -2024,10 +2029,6 @@
       bore.setAttribute('cy', part.height - feature.center[1]);
       bore.setAttribute('vector-effect', 'non-scaling-stroke');
       const label = 'Region ' + (index + 1) + (hole ? ' · Ø ' + format(hole.r * 2) + ' ' + unit : '');
-      function highlight(selected) {
-        shape.classList.toggle('selected', selected);
-        bore.classList.toggle('selected', selected);
-      }
       function paint() {
         shape.classList.toggle('enabled', feature.operation !== 'none');
         if (feature.operation === 'hole') {
@@ -2035,46 +2036,23 @@
           if (!bore.parentNode) markers.append(bore);
         } else bore.remove();
       }
-      shape.onclick = event => selectRegion(index, event, true);
+      shape.onclick = event => selectRegion(index, event);
       paint();
-      highlight(group === feature.operation);
-      return {feature, index, label, highlight, paint};
+      shape.classList.toggle('selected', selected.has(index));
+      bore.classList.toggle('selected', selected.has(index));
+      return {feature, index, label, paint};
     });
     drawing.append(markers);
 
     const modified = event => event.ctrlKey || event.shiftKey || event.metaKey;
-    function mark(view, on) {
-      view.highlight(on);
-      list.children[view.index].classList.toggle('selected', on);
-    }
-    function refreshSelection() {
-      const allowDrill = [...selected].every(i => views[i].feature.operation === 'hole');
-      for (const view of views) {
-        const on = selected.has(view.index);
-        mark(view, on);
-        view.drill.disabled = on && !allowDrill;
-      }
-      count();
-    }
-    function selectRegion(index, event, fromDrawing) {
-      if (group && modified(event)) {
-        selected = new Set(views.filter(v => v.feature.operation === group).map(v => v.index));
-      }
-      if (!modified(event)) selected.clear();
-      if (selected.has(index)) selected.delete(index);
-      else selected.add(index);
-      if (group) renderToolpaths(part, null, selected);
-      else refreshSelection();
-      if (fromDrawing && selected.has(index)) {
-        const row = list.children[index];
-        row.scrollIntoView({block: 'nearest'});
-        row.querySelector('[aria-pressed=true]').focus({preventScroll: true});
-      }
+    function selectRegion(index, event) {
+      const next = modified(event) ? new Set(selected) : new Set();
+      if (selected.has(index) && (modified(event) || selected.size === 1)) next.delete(index);
+      else next.add(index);
+      renderToolpaths(part, next);
     }
     function clearSelection() {
-      if (group) return renderToolpaths(part);
-      selected.clear();
-      refreshSelection();
+      if (selected.size) renderToolpaths(part);
     }
     drawing.onclick = event => {
       if (event.target === drawing) clearSelection();
@@ -2087,58 +2065,24 @@
     };
     function editor(targets) {
       const first = targets[0].feature;
-      const noun = group && (targets.length === 1 ? group : groups.get(group).textContent.toLowerCase());
-      const label = group ? 'Editing ' + targets.length + ' ' + noun : targets[0].label;
+      const multi = targets.length > 1;
+      const noun = group ? (multi ? groups.get(group).toLowerCase() : group) : 'regions';
+      const label = multi || group ? 'Editing ' + targets.length + ' ' + noun : targets[0].label;
       const row = document.createElement('div');
-      row.className = 'feature-row';
+      row.className = 'feature-row selected';
       row.innerHTML = '<div class="group-heading"><strong></strong></div><div class="operation"></div><div class="tool-choice"></div><div class="depth"></div>';
       row.querySelector('strong').textContent = label;
       list.append(row);
-      if (group) {
-        row.classList.add('selected');
-        const done = document.createElement('button');
-        done.textContent = 'Done';
-        done.onclick = () => renderToolpaths(part);
-        row.firstChild.append(done);
-      } else {
-        const view = targets[0];
-        row.onpointerenter = () => { if (!selected.size) mark(view, true); };
-        row.onpointerleave = () => mark(view, selected.has(view.index));
-        row.onfocusin = e => {
-          if (!selected.size && e.target.matches(':focus-visible')) mark(view, true);
-        };
-        row.onfocusout = e => {
-          if (!row.contains(e.relatedTarget)) mark(view, selected.has(view.index));
-        };
-        row.addEventListener('click', event => {
-          // A modified click on a control selects the row without editing the cut.
-          if (modified(event) || !event.target.closest('button, input')) {
-            event.preventDefault();
-            event.stopPropagation();
-            selectRegion(view.index, event, false);
-          } else if (selected.size && !selected.has(view.index)) {
-            selectRegion(view.index, event, false);
-          }
-        }, true);
-      }
-      function editTargets() {
-        if (group || !selected.has(targets[0].index)) return targets;
-        return [...selected].map(i => views[i]);
-      }
-      function updatePeers() {
-        renderToolOrder();
-        if (!group) {
-          for (const view of editTargets()) {
-            if (view !== targets[0]) view.sync();
-          }
-        }
-        sync();
-      }
+      const done = document.createElement('button');
+      done.textContent = 'Done';
+      done.onclick = () => renderToolpaths(part);
+      row.firstChild.append(done);
       function shared(key) {
         return targets.every(v => v.feature[key] === first[key]) ? first[key] : undefined;
       }
+      const valid = () => targets.every(v => validDepth(v.feature));
       function setDepth(value) {
-        for (const v of editTargets()) {
+        for (const v of targets) {
           if (v.feature.operation !== 'none') v.feature.depth = value;
         }
       }
@@ -2148,17 +2092,17 @@
       tools.setAttribute('aria-label', label + ' tool');
       for (const [key, name] of [['detail', '.125″ endmill'], ['main', '.25″ endmill'], ['drill', '.201″ drill']]) {
         const toolButton = button(tools, name, () => {
-          for (const v of editTargets()) {
+          for (const v of targets) {
             if (v.feature.operation !== 'none') v.feature.tool = key;
           }
           if (key !== 'drill') {
             lastMill = key;
             try { localStorage.setItem('baywatch.endmill', key); } catch {}
           }
-          updatePeers();
+          renderToolOrder();
+          sync();
         }, false);
         toolButton.value = key;
-        if (!group && key === 'drill') targets[0].drill = toolButton;
       }
       const mixed = document.createElement('span');
       mixed.className = 'hint';
@@ -2174,20 +2118,20 @@
       if (initial === undefined) field.placeholder = 'Mixed';
       field.oninput = () => {
         setDepth(parseLength(field.value, unit) || 0);
-        updatePeers();
-        field.classList.toggle('invalid', !validDepth(first));
-        if (validDepth(first)) showStepError('toolpaths', '');
+        sync();
+        field.classList.toggle('invalid', !valid());
+        if (valid()) showStepError('toolpaths', '');
       };
       const through = button(depth, 'Through', () => {
         setDepth(null);
         field.placeholder = unit;
         field.value = '';
         field.classList.remove('invalid');
-        updatePeers();
+        sync();
       }, false);
       const custom = button(depth, 'Depth', () => {
         if (shared('depth') === null) setDepth(0);
-        updatePeers();
+        sync();
         field.focus();
       }, false);
       const suffix = document.createElement('span');
@@ -2195,42 +2139,42 @@
       depth.append(field, suffix);
       function sync() {
         for (const v of targets) v.paint();
-        tools.hidden = depth.hidden = first.operation === 'none';
+        const op = shared('operation');
+        tools.hidden = depth.hidden = targets.every(v => v.feature.operation === 'none');
         const tool = shared('tool'), value = shared('depth');
-        if (!group && document.activeElement !== field) {
+        if (document.activeElement !== field) {
           field.value = value ? format(value) : '';
-          field.classList.toggle('invalid', !validDepth(first));
+          field.classList.toggle('invalid', !valid());
         }
-        mixed.hidden = !group || tool !== undefined;
+        mixed.hidden = tool !== undefined;
         for (const el of tools.children) {
-          el.hidden = el.value === 'drill' && first.operation !== 'hole';
+          el.hidden = el.value === 'drill' && op !== 'hole';
           el.setAttribute('aria-pressed', String(tool === el.value));
         }
         suffix.hidden = field.hidden = value === null;
         through.setAttribute('aria-pressed', String(value === null));
         custom.setAttribute('aria-pressed', String(value != null));
-        for (const el of ops.children) el.setAttribute('aria-pressed', String(first.operation === el.value));
+        for (const el of ops.children) el.setAttribute('aria-pressed', String(op === el.value));
       }
-      first.options.forEach(op => {
+      // Only offer operations every selected region supports.
+      first.options.filter(op => targets.every(v => v.feature.options.includes(op))).forEach(op => {
         const el = button(ops, op[0].toUpperCase() + op.slice(1), () => {
-          const edits = editTargets();
-          if (edits.every(v => v.feature.operation === op)) return;
-          for (const v of edits) chooseOperation(v.feature, op);
-          if (group) return renderToolpaths(part);
-          updatePeers();
-          refreshSelection();
+          if (targets.every(v => v.feature.operation === op)) return;
+          for (const v of targets) chooseOperation(v.feature, op);
+          // Keep the same regions selected after changing their type.
+          renderToolpaths(part, selected);
         }, false);
         el.value = op;
       });
-      if (!group) targets[0].sync = sync;
       sync();
     }
-    if (group) {
-      editor(views.filter(v => v.feature.operation === group));
-      count();
+    if (selected.size) {
+      editor([...selected].sort((a, b) => a - b).map(i => views[i]));
     } else {
-      views.forEach(view => editor([view]));
-      refreshSelection();
+      const hint = document.createElement('p');
+      hint.className = 'hint feature-hint';
+      hint.textContent = 'Select regions in the drawing to edit their cuts. Shift- or Ctrl-click to select several.';
+      list.append(hint);
     }
   }
 
@@ -2243,14 +2187,12 @@
       const enabled = part.features.filter(f => f.operation !== 'none');
       const invalid = enabled.find(f => !validDepth(f));
       if (!enabled.length || invalid) {
-        renderToolpaths(part);
+        renderToolpaths(part, invalid ? new Set([part.features.indexOf(invalid)]) : new Set());
         showStepError('toolpaths', part.name + (invalid
           ? ' — Enter a positive depth less than the stock thickness or choose Through.'
           : ' — Select at least one cut.'));
         if (invalid) {
-          const row = $('#feature-list').children[part.features.indexOf(invalid)];
-          row.querySelector('input').classList.add('invalid');
-          row.scrollIntoView({block: 'nearest'});
+          $('#feature-list input').classList.add('invalid');
         }
         return false;
       }
