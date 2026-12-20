@@ -613,7 +613,7 @@ input { accent-color: var(--accent); }
   #select-cuts button { padding-inline: 7px; }
 }
 
-#layout-tools, #layout-modes, .layout-inputs:not([hidden]), .layout-inputs label {
+#layout-tools, .layout-inputs:not([hidden]), .layout-inputs label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -625,11 +625,11 @@ input { accent-color: var(--accent); }
 #layout-tools [aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: rgba(255,107,0,.1); }
 .layout-inputs label { color: var(--muted); font-size: 13px; }
 .layout-inputs input, #position-part { width: 94px; min-width: 0; padding: 7px; color: var(--ink); }
-#position-fields { flex: 1; }
+#position-fields { flex: none; }
 #position-fields label { flex: none; }
 #position-part { width: auto; flex: 1; }
 #stock-unit { width: 48px; font-weight: 600; }
-#layout-canvas.picking { cursor: crosshair; }
+#layout-canvas.picking { cursor: move; }
 @media (max-width: 850px) {
   #layout-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   #stock-unit { grid-area: 1 / 2; }

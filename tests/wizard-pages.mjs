@@ -136,11 +136,28 @@ try {
     await page.click('#stock-unit');
     assert.equal(await page.inputValue('#position-x'), '2');
     assert.equal(await page.inputValue('#position-y'), '1');
-    await page.click('[data-edit=origin]');
+    const grabOrigin = async () => {
+      const rect = await page.locator('#layout-canvas').boundingBox();
+      const k = Math.min((rect.width - 2) / 12, (rect.height - 2) / 8) * .8;
+      return {rect, k};
+    };
+    // Click the work-zero marker (stock corner by default) to select it.
+    {
+      const {rect, k} = await grabOrigin();
+      await page.mouse.click(rect.x + rect.width / 2 - 6 * k + 1, rect.y + rect.height / 2 + 4 * k + 1);
+      assert.ok(await page.isVisible('#origin-x'));
+    }
+    let originPx = [0, 0];
     const originAt = async (px, py) => {
       const rect = await page.locator('#layout-canvas').boundingBox();
       const k = Math.min((rect.width - 2) / 12, (rect.height - 2) / 8) * .8;
-      await page.mouse.click(rect.x + rect.width / 2 + (px - 6) * k + 1, rect.y + rect.height / 2 - (py - 4) * k + 1);
+      const to = [rect.x + rect.width / 2 + (px - 6) * k + 1, rect.y + rect.height / 2 - (py - 4) * k + 1];
+      const from = [rect.x + rect.width / 2 + (originPx[0] - 6) * k + 1, rect.y + rect.height / 2 - (originPx[1] - 4) * k + 1];
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, {steps: 5});
+      await page.mouse.up();
+      originPx = [px, py];
       assert.equal(await page.inputValue('#origin-x'), String(px));
       assert.equal(await page.inputValue('#origin-y'), String(py));
     };
@@ -155,7 +172,12 @@ try {
     await originAt(12, 8);
     await originAt(2, 1);
     await originAt(5, 2);
-    await page.click('[data-edit=position]');
+    {
+      const rect = await page.locator('#layout-canvas').boundingBox();
+      await page.mouse.click(rect.x + 5, rect.y + 5);  // empty space deselects the origin
+      assert.ok(await page.isVisible('#stock-width'));
+    }
+    await page.selectOption('#position-part', {index: 1});
     const toolbar = await page.locator('#layout-tools').boundingBox();
     assert.ok((await page.locator("#position-part").boundingBox()).width > (width > 800 ? 320 : 150));
     const units = await page.locator('#stock-unit').boundingBox();
@@ -383,7 +405,6 @@ try {
     await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
     await page.locator('#parts-list li').nth(1).waitFor();
     await page.click('#btn-next');
-    await page.click('[data-edit=position]');
     await page.selectOption('#position-part', {index:2});
     await page.fill('#position-x', '6');
     await page.fill('#position-y', '5');

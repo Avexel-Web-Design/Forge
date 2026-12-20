@@ -100,10 +100,6 @@ When generating G-code comments:
 4. Note that the runtime scrubber *repairs* rather than rejects, so a mistake shows up as
    a mangled comment in production; fix it at the source when strict mode flags it
 
-## Git Operations
-
-**DO NOT run any git commands** (git add, git commit, git push, etc.). The user prefers to handle all git operations themselves. Focus on making code changes and let the user manage version control.
-
 ## Architecture
 
 ```

@@ -370,7 +370,8 @@
       picker.replaceChildren(summary, ...state.parts.map((p, i) => new Option((i + 1) + ' · ' + p.name, p.id)));
       resetHandleDir();
       refitView();
-      setEditMode('stock');
+      originSelected = false;
+      candidate = null;
     }
     if (isPreview) {
       state.saveAction = preferredAction();
@@ -408,7 +409,9 @@
     if (name === 'layout') {
       const invalid = $('#layout-tools .invalid');
       if (invalid) {
-        setEditMode(invalid.id.split('-')[0]);
+        if (invalid.id.startsWith('origin')) originSelected = true;
+        else if (invalid.id.startsWith('stock')) { originSelected = false; state.selectedIds = []; }
+        drawLayout();
         document.getElementById(invalid.closest('fieldset').getAttribute('aria-labelledby')).click();
       const panel = invalid.closest('details');
       if (panel) panel.open = true;
@@ -861,7 +864,7 @@
 
     // Selection box + rotation handle.
     var selBox = combinedBBox(selectedParts());
-    if (selBox && editMode !== 'origin') {
+    if (selBox && !originSelected) {
       var a2 = worldToCanvas(selBox.minX, selBox.minY), b2 = worldToCanvas(selBox.maxX, selBox.maxY);
       ctx.save();
       ctx.strokeStyle = col.accent; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
@@ -897,6 +900,10 @@
       ctx.save();
       ctx.fillStyle = col.ok;
       ctx.beginPath(); ctx.arc(o[0], o[1], 4, 0, 7); ctx.fill();
+      if (originSelected) {
+        ctx.strokeStyle = col.accent; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(o[0], o[1], 9, 0, 7); ctx.stroke();
+      }
       var L = 42, head = 6;
       [['#ff0000', 1, 0, 'X'], [col.ok, 0, -1, 'Y']].forEach(function (ax) {
         var color = ax[0], dx = ax[1], dy = ax[2], label = ax[3];
@@ -914,7 +921,7 @@
       ctx.restore();
     }
 
-    if (candidate && editMode === 'origin') {
+    if (candidate && originSelected) {
       const [x, y] = worldToCanvas(bb.minX + candidate.x, bb.minY + candidate.y);
       ctx.save();
       ctx.strokeStyle = ctx.fillStyle = col.accent;
@@ -960,26 +967,19 @@
     state.stock = {custom: true, width: bb.w, height: bb.h};
   }
 
-  let editMode = 'stock';
+  // No modes: the origin, when selected, takes the fields; otherwise a part
+  // selection does; with nothing selected the fields size the stock.
+  let originSelected = false;
   let snapEnabled = true;
   let candidate = null;
-  function setEditMode(mode, selectFirst = true) {
-    editMode = mode;
-    candidate = null;
-    for (const button of $all('[data-edit]')) {
-      const active = button.dataset.edit === mode;
-      button.setAttribute('aria-pressed', String(active));
-      $('#' + button.dataset.edit + '-fields').hidden = !active;
-    }
-    $('#layout-canvas').classList.toggle('picking', mode === 'origin');
-    if (selectFirst && mode === 'position' && !selectedParts().length) {
-      state.selectedIds = [state.parts[0].id];
-      resetHandleDir();
-    }
-    drawLayout();
+  function layoutMode() {
+    return originSelected ? 'origin' : selectedParts().length ? 'position' : 'stock';
   }
 
   function syncLayoutFields(bb) {
+    const mode = layoutMode();
+    for (const name of ['stock', 'position', 'origin']) $('#' + name + '-fields').hidden = name !== mode;
+    $('#position-part').hidden = mode === 'origin';
     const selected = selectedParts();
     const box = combinedBBox(selected);
     const picker = $('#position-part');
@@ -1004,10 +1004,10 @@
   }
 
   function bindLayoutFields() {
-    for (const button of $all('[data-edit]')) button.onclick = () => setEditMode(button.dataset.edit);
     $('#position-part').onchange = e => {
       for (const input of $all('#position-fields input')) input.classList.remove('invalid');
       state.selectedIds = [Number(e.target.value)];
+      originSelected = false;
       resetHandleDir();
       drawLayout();
     };
@@ -1165,12 +1165,20 @@
     }
     function down(e) {
       var c = evtCanvas(e), w = canvasToWorld(c[0], c[1]);
-      if (editMode === 'origin') {
-        canvasState.action = {type: 'origin'};
-        placeOrigin(c, e.altKey);
-        e.preventDefault();
-        return;
+      // Grab the work-zero marker to select it and drag it.
+      const ob = stockBounds();
+      if (ob) {
+        const o = worldToCanvas(ob.minX + state.origin.x, ob.minY + state.origin.y);
+        if (Math.hypot(c[0] - o[0], c[1] - o[1]) <= 12) {
+          originSelected = true;
+          state.selectedIds = [];
+          canvasState.action = {type: 'origin', start: c};
+          drawLayout();
+          e.preventDefault();
+          return;
+        }
       }
+      if (originSelected) { originSelected = false; candidate = null; }
       var shift = e.shiftKey;
       var selBox = combinedBBox(selectedParts());
       // Rotation handle rotates the whole selection about its center.
@@ -1192,7 +1200,6 @@
       }
       var hit = hitTest(w[0], w[1]);
       if (hit) {
-        if (editMode !== 'position') setEditMode('position', false);
         if (shift) {
           if (isSelected(hit.id)) state.selectedIds = state.selectedIds.filter(function (id) { return id !== hit.id; });
           else state.selectedIds.push(hit.id);
@@ -1219,10 +1226,10 @@
       drawLayout();
     }
     canvas.addEventListener('mousemove', e => {
-      if (editMode === 'origin' && !canvasState.action) {
-        candidate = originAt(evtCanvas(e), e.altKey);
-        drawLayout();
-      }
+      if (canvasState.action) return;
+      const c = evtCanvas(e), ob = stockBounds();
+      const o = ob && worldToCanvas(ob.minX + state.origin.x, ob.minY + state.origin.y);
+      canvas.classList.toggle('picking', !!o && Math.hypot(c[0] - o[0], c[1] - o[1]) <= 12);
     });
     canvas.addEventListener('mouseleave', () => {
       if (candidate) { candidate = null; drawLayout(); }
@@ -1230,7 +1237,11 @@
     function move(e) {
       var act = canvasState.action;
       if (act && act.type === 'origin') {
-        placeOrigin(evtCanvas(e), e.altKey);
+        const c = evtCanvas(e);
+        // Ignore jitter so a click selects without moving.
+        if (!act.moved && Math.hypot(c[0] - act.start[0], c[1] - act.start[1]) < 3) return;
+        act.moved = true;
+        placeOrigin(c, e.altKey);
         e.preventDefault();
         return;
       }

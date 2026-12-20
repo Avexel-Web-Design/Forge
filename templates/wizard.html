@@ -106,18 +106,13 @@
             <section class="step" data-step="layout" hidden>
                 <h2>Layout</h2>
                 <div id="layout-tools">
-                    <div id="layout-modes" role="group" aria-label="Layout controls">
-                        <button type="button" class="btn small" data-edit="stock" aria-pressed="true">Stock</button>
-                        <button type="button" class="btn small" data-edit="position" aria-pressed="false">Position</button>
-                        <button type="button" class="btn small" data-edit="origin" aria-pressed="false">Origin</button>
-                    </div>
+                    <select aria-label="Part to position" id="position-part"></select>
                     <div class="layout-inputs" id="stock-fields">
                         <label>Width<input id="stock-width" type="text" autocomplete="off"></label>
                         <label>Height<input id="stock-height" type="text" autocomplete="off"></label>
                         <button type="button" class="btn small" id="stock-fit">Fit to parts</button>
                     </div>
                     <div class="layout-inputs" id="position-fields" hidden>
-                        <select aria-label="Part to position" id="position-part"></select>
                         <label>X<input id="position-x" aria-label="Part X" type="text" autocomplete="off"></label>
                         <label>Y<input id="position-y" aria-label="Part Y" type="text" autocomplete="off"></label>
                     </div>
