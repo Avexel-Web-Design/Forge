@@ -15,7 +15,7 @@
     <legend>Feeds and speeds</legend>
     <p class="hint">Draft values in inches per minute and RPM. Check the installed cutter, spindle range and material before approving each combination for testing. The drill uses plunge feed only.</p>
     {% for material,title in [('plywood','Plywood'),('aluminum_6061','Aluminum'),('polycarbonate','Polycarbonate'),('srpp','SRPP')] %}
-    <details class="cut-preset" {% if loop.first %}open{% endif %}>
+    <details class="cut-preset">
         <summary>{{ title }}</summary>
         {% for key,label in [('detail','.125″ endmill'),('main','.25″ endmill'),('drill','.201″ drill')] %}
         {% set prefix = material ~ '_' ~ key ~ '_' %}
