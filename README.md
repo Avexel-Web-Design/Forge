@@ -1,4 +1,4 @@
-> **Team 7790** — [Open Forge](https://forge.frc7790.com) · [Setup and safety notes](BAYWATCH.md). The original PenguinCAM documentation follows.
+> **Team 7790** — [Open Forge](https://forge.frc7790.com) · [First-cut checklist](docs/FIRST_CUT.md) · [Setup and safety notes](BAYWATCH.md). The original PenguinCAM documentation follows.
 
 # PenguinCAM
 

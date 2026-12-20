@@ -1,5 +1,7 @@
 # Forge · FRC 7790
 
+Start with the [Forge first-cut checklist and test record](docs/FIRST_CUT.md) before machine use.
+
 Local simulation build based on MIT-licensed PenguinCAM 6b296a5. Keep the original license. The upstream README describes the public service. Use these instructions for the fork.
 
 Run from this directory with Python and uv.

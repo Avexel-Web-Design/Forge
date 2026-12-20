@@ -1,3 +1,5 @@
+> **Team 7790** — Use the [Forge first-cut checklist](FIRST_CUT.md) for the AltMill. The generic upstream notes below cover other configurations.
+
 Before running PenguinCAM-generated G-code, confirm the following.
 
 Required for the default (portable, G54-only) output:
