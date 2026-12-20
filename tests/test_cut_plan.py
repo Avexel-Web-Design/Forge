@@ -269,3 +269,95 @@ def test_motion_limits_include_full_arc_and_work_offset():
     assert 'XY travel' in checks['blocked'][0]
     assert 'wasteboard' in preflight(pp, 'G1 Z-0.01',2,2)['blocked'][0]
     assert 'Rapid XY' in preflight(pp, 'G1 Z0.2\nG0 X0.5',2,2)['blocked'][0]
+
+
+def stepped_part():
+    """0.5" plate: a pocket floored at Z0.3 with a through hole in its floor, and a
+    counterbore stepping Z0.3 then Z0.15, as the 2.5D Onshape export lays them out."""
+    def rect(x, y, w, h):
+        return [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]
+    doc = ezdxf.new(units=1)
+    model = doc.modelspace()
+    plate, pocket, hole = rect(0, 0, 6, 4), rect(1, 1, 2, 2), rect(1.6, 1.6, .8, .8)
+    bore, step = rect(4, 1, 1.5, 1.5), rect(4.4, 1.4, .7, .7)
+    for layer, outer, inner in [('Z_0p500', plate, [pocket, bore]), ('Z_0p300', pocket, [hole]),
+                                ('Z_0p300', bore, [step]), ('Z_0p150', step, []),
+                                ('Z_0p000', plate, [hole])]:
+        if layer not in doc.layers:
+            doc.layers.add(layer)
+        fill = model.add_hatch(dxfattribs={'layer': layer})
+        fill.paths.add_polyline_path(outer, is_closed=True)
+        for ring in inner:
+            fill.paths.add_polyline_path(ring, is_closed=True, flags=0)
+    stream = io.StringIO()
+    doc.write(stream)
+    return io.BytesIO(stream.getvalue().encode()), 'stepped.dxf'
+
+
+def test_from_cad_steps_each_region_to_recognized_floors(client):
+    geo = client.post('/part-outline', data={'file': stepped_part()}).json
+    depths = {f['id']: f['cadDepths'] for f in geo['features']}
+    assert depths == {'p1': [.2, None], 'p2': [.2, .35], 'outer': []}
+    plan = {f['id']: dict(operation=f['suggested'], tool='main', depth='cad') for f in geo['features']}
+    part = dict(file_index=0, operations=plan)
+    res = client.post('/process-job', data={'job': json.dumps(dict(parts=[part], tool_diameter=.25, thickness=.5)),
+                                            'file_0': stepped_part()})
+    assert res.status_code == 200, res.json
+    code = res.json['gcode']
+    floors = {round(float(z), 4) for z in re.findall(r'^G[123] .*?Z(-?[\d.]+)', code, re.M)}
+    assert {.3, .15} <= floors
+    assert lowest_z(code) < 0
+    # Deeper steps start on the floor already cleared, not at the stock top.
+    assert 'Z0.2973' in code or any(.29 < z < .3 for z in floors)
+
+
+def test_contour_side_flips_cutter_offset(client):
+    def xs(side, key):
+        res = submit(client, {key: dict(operation='contour', tool='main', depth=.1, side=side)})
+        assert res.status_code == 200, res.json
+        return [float(x) for x in re.findall(r'^G[123] X(-?[\d.]+)', res.json['gcode'], re.M)]
+    # p1 spans X4 to X5; a .25" cutter runs .125" inside or outside the line.
+    assert min(xs('inside', 'p1')) > 4.1 and max(xs('inside', 'p1')) < 4.9
+    assert min(xs('outside', 'p1')) < 3.9 and max(xs('outside', 'p1')) > 5.1
+    # The outline spans X0 to X8 and defaults to outside.
+    assert min(xs(None, 'outer')) < -.1
+    assert min(xs('inside', 'outer')) > .1 and max(xs('inside', 'outer')) < 7.9
+    res = submit(client, {'p1': dict(operation='contour', tool='main', side='sideways')})
+    assert res.status_code == 400
+
+
+def tab_lifts(code, tab_z='0.1500'):
+    """(x, y) where the cutter lifts to tab height on the final outline pass."""
+    lines = code.splitlines()
+    return [tuple(float(v) for v in re.findall(r'[XY](-?[\d.]+)', lines[i - 1])[:2])
+            for i, line in enumerate(lines) if line.startswith(f'G1 Z{tab_z}') and i]
+
+
+def submit_tabs(client, tabs, rotation=0, mirror=False):
+    plan = dict.fromkeys(['h0', 'h1', 'h2', 'p1', 'p2'], {'operation': 'skip'})
+    plan['outer'] = dict(operation='contour', tool='main', tabs=tabs)
+    part = dict(file_index=0, operations=plan, rotation=rotation, mirror=mirror)
+    return client.post('/process-job', data={'job': json.dumps(dict(parts=[part], tool_diameter=.25, thickness=.25)),
+                                             'file_0': coupon()})
+
+
+def test_contour_tabs_auto_none_and_manual(client):
+    auto = submit_tabs(client, 'auto')
+    assert auto.status_code == 200, auto.json
+    assert 'evenly spaced' in auto.json['gcode']
+    none = submit_tabs(client, 'none')
+    assert none.status_code == 200 and '(Tabs:' not in none.json['gcode']
+    # Two tabs drawn on the 8x4 outline: middle of the bottom edge and middle of the top.
+    res = submit_tabs(client, [[4, 0], [4, 4]])
+    assert res.status_code == 200, res.json
+    code = res.json['gcode']
+    assert '2 placed manually' in code
+    lifts = tab_lifts(code)
+    assert lifts and all(abs(x - 4) < 1 for x, _ in lifts)
+    # Rotated a quarter turn and flipped, the tabs follow the part: the 8" edges are now
+    # vertical, so the tabs sit at mid-height on the left and right.
+    turned = submit_tabs(client, [[4, 0], [4, 4]], rotation=90, mirror=True)
+    assert turned.status_code == 200, turned.json
+    lifts = tab_lifts(turned.json['gcode'])
+    assert lifts and all(abs(y - 4) < 1 for _, y in lifts)
+    assert submit_tabs(client, [[1, 'x']]).status_code == 400

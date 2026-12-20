@@ -1,10 +1,12 @@
 """Baywatch flat-sheet ATC planning. All lengths are inches."""
-from copy import copy
-from math import ceil
+from copy import copy, deepcopy
+from math import ceil, isfinite
 from pathlib import Path
 
 import yaml
 from shapely.geometry import Point, Polygon
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
 
 PROFILE = yaml.safe_load(Path(__file__).with_suffix('.yaml').read_text())
 MACHINE = PROFILE['machines'][PROFILE['default_machine']]
@@ -19,8 +21,140 @@ if (CHANGER['trigger'] != 'M6' or list(BY_GROUP) != ['interior', 'detail', 'hole
     raise ValueError('Unsupported Baywatch tool table or operation order')
 
 
+CAD_EPS = .002  # closes seams between adjacent CAD faces and drops tessellation slivers
+
+
+def _clean(geom):
+    return (geom.buffer(CAD_EPS, join_style='mitre').buffer(-2 * CAD_EPS, join_style='mitre')
+            .buffer(CAD_EPS, join_style='mitre'))
+
+
+def cad_model(pp):
+    """Floor heights recognized from the Onshape faces of a 2.5D (layered) part.
+
+    The DXF holds one layer per face height. Layers strictly between the spoilboard and the
+    stock top are floors; area inside the outline that no face covers goes through. The
+    perimeter becomes the true outline, so ledges below the top face are machined too."""
+    if not pp.layer_data:
+        return None
+    if getattr(pp, '_cad', None) is None:
+        top = pp.material_top
+        layers = list(pp.layer_data.values())
+        polys = [p for layer in layers for p in layer['polygons'] if not p.is_empty]
+        outline = unary_union([Polygon(p.exterior) for p in polys])
+        floors = {}
+        for layer in layers:
+            if .01 < layer['depth'] < top - .01:
+                floors.setdefault(round(layer['depth'], 4), []).extend(layer['polygons'])
+        through = _clean(outline.difference(unary_union(polys)))
+        face = Polygon(pp.perimeter) if pp.perimeter else outline
+        pp._cad = {'through': through, 'top_face': face,
+                   'floors': sorted((z, unary_union(g)) for z, g in floors.items())}
+        if outline.geom_type == 'Polygon' and outline.area > face.area + 1e-3:
+            ring = orient(Polygon(outline.exterior), 1.0 if Polygon(pp.perimeter).exterior.is_ccw else -1.0)
+            pp.perimeter = list(ring.exterior.coords)[:-1]
+    return pp._cad
+
+
+def region(key, shape):
+    if key.startswith('h'):
+        return Point(shape['center']).buffer(shape['diameter'] / 2, 64)
+    return Polygon(shape)
+
+
+def cad_levels(pp, key, shape):
+    """Return [(z, area)] shallow to deep for one feature; z None means through.
+
+    Each area is everything in the feature whose floor is at or below z, so the areas nest
+    and every step starts on material the previous step already cleared."""
+    cad = cad_model(pp)
+    area = region(key, shape)
+    if key == 'outer':
+        area = Polygon(pp.perimeter).difference(cad['top_face'])
+    levels, reached = [], cad['through']
+    for z, floor in cad['floors']:
+        reached = reached.union(floor)
+        if floor.intersection(area).area > 1e-4:
+            levels.append((z, _clean(reached.intersection(area))))
+    levels.reverse()
+    through = _clean(cad['through'].intersection(area))
+    if through.area > 1e-4:
+        levels.append((None, through))
+    return [(z, geom) for z, geom in levels if geom.area > 1e-4]
+
+
+def contour(cut, ring, side):
+    """Contour a closed ring with the cutter outside or inside the line. Climb milling either
+    way: clockwise when keeping the inside, counterclockwise when keeping the outside."""
+    outside = side == 'outside'
+    return cut._generate_contour_gcode(ring, 'perimeter' if outside else 'pocket',
+                                       1 if outside else -1, outside, False)
+
+
+def cad_steps(cut, levels, through_op, side='inside'):
+    lines, start = [], None
+    for z, geom in levels:
+        step = copy(cut)
+        if z is not None:
+            step.cut_depth = z
+            step.tabs_enabled = False
+        if start is not None:
+            step.material_top = start  # already cleared down to here
+        for poly in getattr(geom, 'geoms', [geom]):
+            if poly.geom_type != 'Polygon' or poly.area <= 1e-4:
+                continue
+            poly = orient(poly, 1.0)
+            if z is None and through_op == 'contour' and not poly.interiors:
+                lines += contour(step, list(poly.exterior.coords)[:-1], side)
+            elif poly.interiors:
+                lines += step._generate_pocket_gcode_from_polygon(poly)
+            else:
+                lines += step._generate_pocket_gcode(list(poly.exterior.coords)[:-1])
+        start = step.cut_depth
+    return lines
+
+
+def _anchors(pp):
+    return [p for line in pp.polylines for p in line] + [c['center'] for c in pp.circles]
+
+
+def map_manual_tabs(raw, placed, operations):
+    """Move manual tab points from the toolpath editor's drawing frame onto the placed part.
+
+    The editor draws the part normalized to its lower-left corner; the job then rotates,
+    flips and places it. Both come from the same loaded DXF with vertices in the same order,
+    so three well-spread vertices define the affine map between the frames exactly."""
+    import numpy as np
+    view = deepcopy(raw)
+    view.transform_coordinates('bottom-left', 0, enforce_bounds=False)
+    src, dst = np.array(_anchors(view), float), np.array(_anchors(placed), float)
+    minx, miny = view.bounding_box()[:2]
+    if len(src) < 3 or src.shape != dst.shape:
+        raise ValueError('Could not place manual tabs on this part. Reimport it.')
+    a = 0
+    b = int(np.argmax(((src - src[a]) ** 2).sum(1)))
+    u, v = src[b] - src[a], src - src[a]
+    c = int(np.argmax(np.abs(u[0] * v[:, 1] - u[1] * v[:, 0])))
+    basis = np.c_[src[[a, b, c]], np.ones(3)]
+    if abs(np.linalg.det(basis)) < 1e-9:
+        raise ValueError('Could not place manual tabs on this part. Reimport it.')
+    matrix = np.linalg.solve(basis, dst[[a, b, c]])
+    mapped = {}
+    for key, choice in operations.items():
+        if isinstance(choice, dict) and isinstance(choice.get('tabs'), list):
+            pts = choice['tabs']
+            if len(pts) > 50 or not all(isinstance(t, (list, tuple)) and len(t) == 2 and all(
+                    type(v) in (float, int) and isfinite(v) for v in t) for t in pts):
+                raise ValueError('Invalid manual tab positions.')
+            xy = np.array([[t[0] + minx, t[1] + miny, 1] for t in pts], float).reshape(-1, 3)
+            choice = dict(choice, tabs=[[float(x), float(y)] for x, y in xy @ matrix])
+        mapped[key] = choice
+    return mapped
+
+
 def features(pp):
     """Return features in optimized order, keyed by source entity, not travel order."""
+    cad_model(pp)
     for hole in pp.holes:
         yield hole['feature'], hole
     for pocket in pp.pockets:
@@ -71,9 +205,14 @@ def describe_features(pp, minx, miny):
     for key, shape in features(pp):
         operation, tool = suggested_cut(pp, key, shape)
         x, y = center(key, shape)
-        yield {'id': key, 'options': ['hole', 'pocket', 'contour', 'none'],
-               'suggested': operation, 'suggestedTool': tool, 'holeTool': hole_tool(key, shape),
-               'center': [round(x - minx, 5), round(y - miny, 5)]}
+        item = {'id': key, 'options': ['hole', 'pocket', 'contour', 'none'],
+                'suggested': operation, 'suggestedTool': tool, 'holeTool': hole_tool(key, shape),
+                'center': [round(x - minx, 5), round(y - miny, 5)]}
+        if pp.layer_data:
+            # Depths below the stock top, shallow to deep; null is Through.
+            item['cadDepths'] = [None if z is None else round(pp.material_top - z, 4)
+                                 for z, _ in cad_levels(pp, key, shape)]
+        yield item
 
 
 def drill_hole(pp, point):
@@ -87,12 +226,13 @@ def drill_hole(pp, point):
 
 
 def phases(pp, plan=None):
-    if pp.errors or pp.layer_data:
-        return {'errors': pp.errors or ['ATC requires flat 2D geometry']}
+    if pp.errors:
+        return {'errors': pp.errors}
     items = dict(features(pp))
     if plan is not None and (not isinstance(plan, dict) or plan.keys() != items.keys()):
         raise ValueError('Toolpath features changed. Reimport the part.')
     main, detail = copy(pp), copy(pp)
+    main.layer_data = detail.layer_data = None  # CAD depths are applied per feature below
     detail.tool_diameter = detail.corner_slowdown_zone = BY_GROUP['detail']['diameter']
     detail.tool_radius = detail.tool_diameter / 2
     detail.min_millable_hole = detail.tool_diameter * pp.config.min_millable_hole_multiplier
@@ -104,7 +244,8 @@ def phases(pp, plan=None):
     result = {group: [] for group, _ in PHASES}
     result['tab_removal'] = []
     for key, shape in items.items():
-        choice = plan[key] if plan is not None else {'operation': 'auto'}
+        choice = plan[key] if plan is not None else {
+            'operation': 'auto', 'depth': 'cad' if pp.layer_data else None}
         if not isinstance(choice, dict) or choice.get('operation') not in (
                 'auto', 'hole', 'pocket', 'contour', 'none', 'skip', 'drill'):
             raise ValueError('Unsupported operation for this feature.')
@@ -112,8 +253,27 @@ def phases(pp, plan=None):
         if op in ('none', 'skip'):
             continue
         depth = choice.get('depth')
-        if depth is not None and (type(depth) not in (float, int) or not .0001 <= depth <= pp.material_top - .0001):
+        levels = None
+        if depth == 'cad':
+            if not pp.layer_data:
+                raise ValueError('From CAD needs a part imported from Onshape in 2.5D mode.')
+            levels = cad_levels(pp, key, shape)
+            if key == 'outer':
+                # Clear any ledges below the top face, then cut the outline through.
+                levels = [(z, g) for z, g in levels if z is not None] or None
+                depth = None
+            elif not levels:
+                continue  # nothing below the stock top here
+            else:
+                depth = None if levels[-1][0] is None else pp.material_top - levels[-1][0]
+                # One level covering the whole region is an ordinary Through or Depth cut.
+                if len(levels) == 1 and region(key, shape).symmetric_difference(levels[0][1]).area < 1e-3:
+                    levels = None
+        elif depth is not None and (type(depth) not in (float, int) or not .0001 <= depth <= pp.material_top - .0001):
             raise ValueError('Enter a positive depth below stock thickness or choose Through.')
+        side = choice.get('side') or ('outside' if key == 'outer' else 'inside')
+        if side not in ('inside', 'outside'):
+            raise ValueError('Contour side must be Inside or Outside.')
         suggested, default_tool = suggested_cut(pp, key, shape)
         if op == 'drill':  # Legacy clients requested only matching drill diameters.
             if not key.startswith('h') or abs(shape['diameter'] - CUTTERS['drill']['diameter']) > pp.tolerance:
@@ -138,7 +298,7 @@ def phases(pp, plan=None):
             for field in ('feed_rate', 'plunge_rate', 'ramp_feed_rate'):
                 if prefix + field in settings:
                     setattr(cut, field, settings[prefix + field])
-        if hole and op != 'hole' and shape['diameter'] < cut.min_millable_hole:
+        if hole and op != 'hole' and not (op == 'contour' and side == 'outside') and shape['diameter'] < cut.min_millable_hole:
             return {'errors': [f'{shape["diameter"]:.4f}" region requires a smaller cutter or Hole.']}
         cut.holes, cut.pockets, cut.perimeter = [], [], None
         cut._pending_clearance_rapid = True
@@ -146,17 +306,48 @@ def phases(pp, plan=None):
         if depth is not None:
             cut.cut_depth = pp.material_top - depth
             cut.tabs_enabled = False
-        if op == 'hole':
+        # Tabs: 'auto' spaces them evenly, 'none' cuts free, a list places them by hand.
+        tabs = choice.get('tabs') or 'auto'
+        if tabs == 'none' or tabs == []:
+            tabs_on = False
+        elif isinstance(tabs, list):
+            if len(tabs) > 50 or not all(
+                    isinstance(t, (list, tuple)) and len(t) == 2
+                    and all(type(v) in (float, int) and isfinite(v) for v in t) for t in tabs):
+                raise ValueError('Invalid manual tab positions.')
+            cut.manual_tabs = [tuple(t) for t in tabs]
+            tabs_on = True
+        elif tabs == 'auto':
+            tabs_on = pp.tabs_enabled
+        else:
+            raise ValueError('Tabs must be Auto, None or a list of positions.')
+        if tabs != 'auto':
+            cut.tabs_enabled = tabs_on
+        if levels and op != 'hole':
+            through = op if op != 'auto' else ('contour' if levels[-1][1].area > cut._contour_threshold_area() else 'pocket')
+            stepped = copy(cut)
+            stepped.cut_depth = pp.cut_depth  # the through step; partial steps set their own
+            stepped.tabs_enabled = tabs_on
+            if key == 'outer':
+                lines = cad_steps(stepped, levels, 'pocket')
+                stepped.perimeter = shape
+                if exterior and side == 'outside':
+                    lines = lines + stepped.generate_part_phases()['perimeter']
+                elif exterior:
+                    lines = lines + contour(stepped, shape, side)
+            else:
+                lines = cad_steps(stepped, levels, through, side)
+        elif op == 'hole':
             point = center(key, shape)
             if not hole and not Polygon(shape).contains(Point(point)):
                 raise ValueError('This region’s center falls outside its boundary. Choose another region.')
             lines = drill_hole(cut, point)
-        elif exterior:
+        elif exterior and side == 'outside':
             cut.perimeter = shape
             lines = cut.generate_part_phases()['perimeter']
         elif op == 'contour':
             ring = cut._tessellate_circle(*shape['center'], shape['diameter'] / 2) if hole else shape
-            lines = cut._generate_contour_gcode(ring, 'pocket', -1, False, False)
+            lines = contour(cut, ring, side)
         elif op == 'pocket':
             lines = (cut._generate_hole_gcode(*shape['center'], shape['diameter'])
                      if hole else cut._generate_pocket_gcode(shape))

@@ -632,7 +632,7 @@
       width: data.width, height: data.height,
       outline: data.outline, holes: data.holes || [], inner: data.inner || [],
       features: (data.features || []).map(function (feature) {
-        return Object.assign(feature, {operation: 'none', depth: null});
+        return Object.assign(feature, {operation: 'none', depth: feature.cadDepths ? 'cad' : null});
       }),
       file: file,
       cx: 0, cy: 0, rotation: 0, flipped: false,
@@ -1540,11 +1540,10 @@
     $('#gen-status').textContent = 'Generating…';
 
     if (state.mode === 'tubing') { generateTube(); }
-    else if (state.mode === '2.5d') { generateSingle(); }
     else { generateJob(); }
   }
 
-  // Shared POST /process handler for the single-file paths (2.5D and tubing).
+  // Shared POST /process handler for the single-file tubing path.
   function submitToProcess(fd, label) {
     dbg(label + ':req');
     return fetch('/process', { method: 'POST', body: fd })
@@ -1617,7 +1616,7 @@
         file_index: i, name: p.name,
         place_x: pl.x - bb.minX, place_y: pl.y - bb.minY,
         rotation: p.rotation, mirror: !!p.flipped,
-        operations: Object.fromEntries(p.features.map(f => [f.id, {operation: f.operation, tool: f.tool, depth: f.depth}])),
+        operations: Object.fromEntries(p.features.map(f => [f.id, {operation: f.operation, tool: f.tool, depth: f.depth, side: f.side || null, tabs: f.tabs || 'auto'}])),
       });
       fd.append('file_' + i, p.file, p.name + '.dxf');
     });
@@ -1636,24 +1635,6 @@
         showResult(res.j);
       })
       .catch(function (e) { if (signal.aborted) return; dbg('process-job:fail', String(e)); $('#preview-errors').textContent = 'Request failed: ' + e; $('#gen-status').textContent = ''; });
-  }
-
-  function generateSingle() {
-    var p = state.parts[0];
-    if (!p) { $('#preview-errors').textContent = 'Add a part first.'; $('#gen-status').textContent = ''; return Promise.resolve(); }
-    var fd = new FormData();
-    fd.append('file', p.file, p.name + '.dxf');
-    fd.append('material', state.material);
-    if (state.machine_id) fd.append('machine_id', state.machine_id);
-    fd.append('tool_diameter', state.tool_diameter);
-    fd.append('thickness', state.thickness);
-    fd.append('origin_corner', 'bottom-left');
-    fd.append('rotation', Math.round(p.rotation) % 360);
-    fd.append('mirror', '0');  // 2.5D never mirrors (flip disabled in this mode)
-    fd.append('tab_spacing', state.tab_spacing);
-    fd.append('timestamp', timestamp());
-    fd.append('suggested_filename', p.name);
-    return submitToProcess(fd, 'process');
   }
 
   function showGenErrors(j) {
@@ -2006,7 +1987,7 @@
       part.features.forEach(f => {
         f.operation = enable ? f.suggested : 'none';
         f.tool = enable ? f.suggestedTool : null;
-        f.depth = null;
+        f.depth = f.cadDepths ? 'cad' : null;
       });
       renderToolpaths(part);
     }
@@ -2014,17 +1995,23 @@
     $('#clear-cuts').onclick = () => bulk(false);
     const markers = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     markers.classList.add('bore-markers');
+    const tabMarkers = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    tabMarkers.classList.add('tab-markers');
     let holeIndex = 0, pocketIndex = 0;
+    const modified = event => event.ctrlKey || event.shiftKey || event.metaKey;
     const views = part.features.map((feature, index) => {
       const outer = feature.id === 'outer';
       const hole = feature.id.startsWith('h') ? part.holes[holeIndex++] : null;
       const shape = document.createElementNS('http://www.w3.org/2000/svg', hole ? 'circle' : 'path');
+      let ring;
       if (hole) {
+        ring = Array.from({length: 64}, (_, i) => [hole.cx + hole.r * Math.cos(i * Math.PI / 32),
+                                                   hole.cy + hole.r * Math.sin(i * Math.PI / 32)]);
         shape.setAttribute('cx', hole.cx);
         shape.setAttribute('cy', part.height - hole.cy);
         shape.setAttribute('r', hole.r);
       } else {
-        const ring = outer ? part.outline : part.inner[pocketIndex++];
+        ring = outer ? part.outline : part.inner[pocketIndex++];
         shape.setAttribute('d', 'M' + ring.map(([x,y]) => x + ',' + (part.height-y)).join('L') + 'Z');
       }
       shape.setAttribute('vector-effect', 'non-scaling-stroke');
@@ -2042,15 +2029,44 @@
           if (!bore.parentNode) markers.append(bore);
         } else bore.remove();
       }
-      shape.onclick = event => selectRegion(index, event);
+      // Manual tabs: while this is the only selected contour, a click drops a tab on the
+      // nearest point of its line and clicking a tab removes it. Points are in part
+      // drawing coordinates; the server moves them with the part's placement.
+      const placing = () => selected.size === 1 && selected.has(index) && feature.operation === 'contour' &&
+        Array.isArray(feature.tabs);
+      shape.onclick = event => {
+        if (!placing() || modified(event)) return selectRegion(index, event);
+        const point = drawing.createSVGPoint();
+        point.x = event.clientX;
+        point.y = event.clientY;
+        const local = point.matrixTransform(drawing.getScreenCTM().inverse());
+        feature.tabs = feature.tabs.concat([nearestOnRing(ring, [local.x, part.height - local.y])]);
+        renderToolpaths(part, selected);
+      };
+      if (feature.operation === 'contour' && Array.isArray(feature.tabs)) {
+        feature.tabs.forEach((t, k) => {
+          const tab = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          tab.setAttribute('cx', t[0]);
+          tab.setAttribute('cy', part.height - t[1]);
+          tab.setAttribute('r', Math.max(part.width, part.height) * .012);
+          tab.setAttribute('vector-effect', 'non-scaling-stroke');
+          tab.classList.toggle('selected', selected.has(index));
+          tab.onclick = event => {
+            event.stopPropagation();
+            if (!placing()) return selectRegion(index, event);
+            feature.tabs = feature.tabs.filter((_, j) => j !== k);
+            renderToolpaths(part, selected);
+          };
+          tabMarkers.append(tab);
+        });
+      }
       paint();
       shape.classList.toggle('selected', selected.has(index));
       bore.classList.toggle('selected', selected.has(index));
       return {feature, index, label, paint};
     });
-    drawing.append(markers);
+    drawing.append(markers, tabMarkers);
 
-    const modified = event => event.ctrlKey || event.shiftKey || event.metaKey;
     function selectRegion(index, event) {
       const next = modified(event) ? new Set(selected) : new Set();
       if (selected.has(index) && (modified(event) || selected.size === 1)) next.delete(index);
@@ -2076,7 +2092,7 @@
       const label = multi || group ? 'Editing ' + targets.length + ' ' + noun : targets[0].label;
       const row = document.createElement('div');
       row.className = 'feature-row selected';
-      row.innerHTML = '<div class="group-heading"><strong></strong></div><div class="operation"></div><div class="tool-choice"></div><div class="depth"></div>';
+      row.innerHTML = '<div class="group-heading"><strong></strong></div><div class="operation"></div><div class="side"></div><div class="tabs"></div><div class="tool-choice"></div><div class="depth"></div>';
       row.querySelector('strong').textContent = label;
       list.append(row);
       const done = document.createElement('button');
@@ -2094,6 +2110,33 @@
       }
       const ops = row.querySelector('.operation'), depth = row.querySelector('.depth');
       const tools = row.querySelector('.tool-choice');
+      // Contour side: the outline defaults to Outside, every other region to Inside.
+      const sides = row.querySelector('.side');
+      sides.setAttribute('role', 'group');
+      sides.setAttribute('aria-label', label + ' contour side');
+      const sideOf = f => f.side || (f.id === 'outer' ? 'outside' : 'inside');
+      const tabs = row.querySelector('.tabs');
+      tabs.setAttribute('role', 'group');
+      tabs.setAttribute('aria-label', label + ' tabs');
+      const tabMode = f => Array.isArray(f.tabs) ? 'manual' : f.tabs || 'auto';
+      const tabHint = document.createElement('span');
+      tabHint.className = 'hint';
+      for (const [key, name] of [['auto', 'Auto tabs'], ['none', 'No tabs'], ['manual', 'Place tabs']]) {
+        button(tabs, name, () => {
+          for (const v of targets) {
+            if (key !== 'manual') v.feature.tabs = key;
+            else if (!Array.isArray(v.feature.tabs)) v.feature.tabs = [];
+          }
+          renderToolpaths(part, selected);
+        }, false).value = key;
+      }
+      tabs.append(tabHint);
+      for (const [key, name] of [['inside', 'Inside'], ['outside', 'Outside']]) {
+        button(sides, name, () => {
+          for (const v of targets) v.feature.side = key;
+          sync();
+        }, false).value = key;
+      }
       tools.setAttribute('role', 'group');
       tools.setAttribute('aria-label', label + ' tool');
       for (const [key, name] of [['detail', '.125″ endmill'], ['main', '.25″ endmill'], ['drill', '.201″ drill']]) {
@@ -2120,7 +2163,7 @@
       field.placeholder = unit;
       field.setAttribute('aria-label', label + ' depth in ' + unit);
       const initial = shared('depth');
-      field.value = initial ? format(initial) : '';
+      field.value = typeof initial === 'number' ? format(initial) : '';
       if (initial === undefined) field.placeholder = 'Mixed';
       field.oninput = () => {
         setDepth(parseLength(field.value, unit) || 0);
@@ -2135,21 +2178,41 @@
         field.classList.remove('invalid');
         sync();
       }, false);
+      // 2.5D parts: step each region down to the floor heights recognized in Onshape.
+      const fromCad = targets.every(v => v.feature.cadDepths);
+      const cad = button(depth, 'From CAD', () => {
+        setDepth('cad');
+        field.classList.remove('invalid');
+        sync();
+      }, false);
+      cad.hidden = !fromCad;
+      depth.prepend(cad);
       const custom = button(depth, 'Depth', () => {
-        if (shared('depth') === null) setDepth(0);
+        if (typeof shared('depth') !== 'number') setDepth(0);
         sync();
         field.focus();
       }, false);
       const suffix = document.createElement('span');
       suffix.textContent = unit;
-      depth.append(field, suffix);
+      const levels = document.createElement('span');
+      levels.className = 'hint';
+      depth.append(field, suffix, levels);
       function sync() {
         for (const v of targets) v.paint();
         const op = shared('operation');
         tools.hidden = depth.hidden = targets.every(v => v.feature.operation === 'none');
+        sides.hidden = tabs.hidden = op !== 'contour';
+        const mode = targets.every(v => tabMode(v.feature) === tabMode(first)) ? tabMode(first) : undefined;
+        for (const el of tabs.querySelectorAll('button')) el.setAttribute('aria-pressed', String(mode === el.value));
+        tabHint.hidden = mode !== 'manual';
+        tabHint.textContent = targets.length > 1 ? 'Select one region to place its tabs.'
+          : first.tabs.length ? first.tabs.length + ' placed. Click the region to add a tab, or a tab to remove it.'
+          : 'Click the region to add a tab. With none placed, it cuts free.';
+        const side = targets.every(v => sideOf(v.feature) === sideOf(first)) ? sideOf(first) : undefined;
+        for (const el of sides.children) el.setAttribute('aria-pressed', String(side === el.value));
         const tool = shared('tool'), value = shared('depth');
         if (document.activeElement !== field) {
-          field.value = value ? format(value) : '';
+          field.value = typeof value === 'number' ? format(value) : '';
           field.classList.toggle('invalid', !valid());
         }
         mixed.hidden = tool !== undefined;
@@ -2157,9 +2220,15 @@
           el.hidden = el.value === 'drill' && op !== 'hole';
           el.setAttribute('aria-pressed', String(tool === el.value));
         }
-        suffix.hidden = field.hidden = value === null;
+        suffix.hidden = field.hidden = typeof value !== 'number';
         through.setAttribute('aria-pressed', String(value === null));
-        custom.setAttribute('aria-pressed', String(value != null));
+        cad.setAttribute('aria-pressed', String(value === 'cad'));
+        custom.setAttribute('aria-pressed', String(typeof value === 'number'));
+        levels.hidden = value !== 'cad' || targets.length !== 1;
+        if (!levels.hidden) {
+          const steps = first.cadDepths.map(d => d === null ? 'Through' : format(d) + ' ' + unit);
+          levels.textContent = steps.length ? steps.join(' → ') : 'Nothing below the top face';
+        }
         for (const el of ops.children) el.setAttribute('aria-pressed', String(op === el.value));
       }
       // Only offer operations every selected region supports.
@@ -2184,8 +2253,21 @@
     }
   }
 
+  function nearestOnRing(ring, [px, py]) {
+    let best = ring[0], bestDist = Infinity;
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+      const t = len ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / len)) : 0;
+      const q = [a[0] + t * dx, a[1] + t * dy];
+      const d = (q[0] - px) ** 2 + (q[1] - py) ** 2;
+      if (d < bestDist) { best = q; bestDist = d; }
+    });
+    return [Number(best[0].toFixed(5)), Number(best[1].toFixed(5))];
+  }
+
   function validDepth(f) {
-    return f.depth == null || (f.depth >= .0001 && f.depth <= state.thickness - .0001);
+    return f.depth == null || (f.depth === 'cad' && !!f.cadDepths) || (f.depth >= .0001 && f.depth <= state.thickness - .0001);
   }
 
   function validateCuts() {

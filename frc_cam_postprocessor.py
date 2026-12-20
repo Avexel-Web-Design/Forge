@@ -3824,6 +3824,31 @@ class FRCPostProcessor:
 
         return gcode
 
+    def _start_between_manual_tabs(self, points):
+        """Project manually placed tabs onto this toolpath and restart the loop just past the
+        tab before the widest gap, so the ramp-in descends where there is no tab. Leaves the
+        tab centers, measured along the restarted loop, in self._manual_tab_centers."""
+        ring = LineString(list(points) + [points[0]])
+        length = ring.length
+        centers = sorted({round(ring.project(Point(p)), 6) for p in self.manual_tabs})
+        half_w = (self.tab_width + self.tool_diameter) / 2
+        gaps = [((centers[(i + 1) % len(centers)] - c) % length or length, c)
+                for i, c in enumerate(centers)]
+        _, before = max(gaps)
+        start = (before + half_w) % length
+        # Walk the loop from `start`, keeping the original vertices in order.
+        dists, d = [], 0.0
+        for i in range(len(points)):
+            dists.append(d)
+            d += self._distance_2d(points[i], points[(i + 1) % len(points)])
+        head = ring.interpolate(start)
+        nxt = next((i for i, dd in enumerate(dists) if dd > start + 1e-9), len(points))
+        rotated = [(head.x, head.y)] + list(points[nxt:]) + list(points[:nxt])
+        if self._distance_2d(rotated[0], rotated[-1]) < 1e-9:
+            rotated.pop()
+        self._manual_tab_centers = sorted((c - start) % length for c in centers)
+        return rotated
+
     def _plan_tab_zones(self, contour_length: float, ramp_keepout: float, gcode):
         """Plan where the holding tabs go on one closed contour, and how tall they are.
 
@@ -3867,6 +3892,20 @@ class FRCPostProcessor:
                 f"the config if you hit it often.")
         if tab_z <= self.cut_depth:
             return None, []
+
+        if getattr(self, '_manual_tab_centers', None):
+            # Placed by hand: keep each tab where it was put, at full width. The loop already
+            # starts in the widest gap, so only warn when the ramp-in still reaches a tab.
+            half_w = (self.tab_width + self.tool_diameter) / 2
+            centers = self._manual_tab_centers
+            if centers[0] - half_w < ramp_keepout:
+                self._add_warning(
+                    f"Manual tabs on a {contour_length:.2f}\" contour leave less than the "
+                    f"{ramp_keepout:.2f}\" ramp-in between them, so the ramp cuts into one "
+                    f"tab. Move the tabs further apart or use fewer.")
+            gcode.append(f"(Tabs: {len(centers)} placed manually, each "
+                         f"{self.tab_width:.4f}\" wide x {tab_z:.4f}\" tall)")
+            return tab_z, [(c - half_w, c + half_w) for c in centers]
 
         # `tab_width` is the width of the TAB, so the zone the tool centre skips has to be a
         # full tool diameter wider. The cutter still has its whole radius engaged when it
@@ -3983,6 +4022,10 @@ class FRCPostProcessor:
             error_msg = f"{contour_type.capitalize()} at approximately ({center_x:.3f}, {center_y:.3f}) resulted in invalid geometry after tool compensation - may have internal corners too sharp for {self.tool_diameter:.4f}\" tool"
             self._add_error(error_msg)
             return gcode
+
+        self._manual_tab_centers = None
+        if getattr(self, 'manual_tabs', None):
+            offset_points = self._start_between_manual_tabs(offset_points)
 
         # Calculate segment lengths
         segment_lengths = []

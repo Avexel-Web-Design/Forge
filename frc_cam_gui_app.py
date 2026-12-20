@@ -9,6 +9,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
 import os
+from copy import deepcopy
 import requests
 import subprocess
 import tempfile
@@ -576,6 +577,7 @@ def _compute_dxf_outline(path):
     pp.transform_coordinates('bottom-left', 0, enforce_bounds=False)
     pp.identify_perimeter_and_pockets()
     pp.classify_holes()
+    baywatch.cad_model(pp)  # 2.5D: true outline and recognized floor heights
     bbox = pp.bounding_box()
     if not bbox:
         return None
@@ -645,7 +647,7 @@ def _compute_dxf_outline(path):
                               for (x, y) in pocket])
     return {'width': round(width, 4), 'height': round(height, 4),
             'outline': outline, 'holes': holes, 'inner': inner,
-            'features': list(baywatch.describe_features(pp, minx, miny)) if not pp.layer_data else []}
+            'features': list(baywatch.describe_features(pp, minx, miny))}
 
 
 @app.route('/session/verify', methods=['POST'])
@@ -1061,7 +1063,7 @@ def process_file():
 @limiter.limit("10 per minute")  # CPU intensive
 def process_job():
     """Process a multi-part job: several DXF parts placed on one stock sheet, emitted
-    as a single G-code program. 2D standard mode only (2.5D is single-part via /process).
+    as a single G-code program. 2.5D parts cut each region to the floor heights recognized in Onshape.
 
     Request (multipart/form-data):
       - file_0, file_1, ... : one DXF per distinct part
@@ -1178,11 +1180,19 @@ def process_job():
             pp.cut_depth = -pp.sacrifice_board_depth
             pp.peck_drill_depth = min(pp.peck_drill_depth, settings['drill_step'])
             pp.load_dxf(saved_paths[fidx])
+            operations = part.get('operations')
+            manual_tabs = isinstance(operations, dict) and any(
+                isinstance(op, dict) and isinstance(op.get('tabs'), list) for op in operations.values())
+            raw = deepcopy(pp) if manual_tabs else None
             pp.transform_coordinates('bottom-left', rotation,
                                      placement_offset=(place_x - ox, place_y - oy),
                                      enforce_bounds=False, mirror=mirror)
+            if manual_tabs:
+                # Tabs are placed in the editor's unrotated drawing; move them with the part.
+                part['operations'] = baywatch.map_manual_tabs(raw, pp, operations)
             pp.identify_perimeter_and_pockets()
             pp.classify_holes()
+            baywatch.cad_model(pp)
             # Generate in work coordinates but keep stock checks and the layout
             # response in sheet coordinates. All collision polygons share one frame.
             bbox = pp.bounding_box()
