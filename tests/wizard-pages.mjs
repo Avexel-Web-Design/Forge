@@ -230,7 +230,14 @@ try {
     const order = page.locator('#tool-order button');
     assert.equal(await order.count(), 2);
     const movedTool = await order.last().getAttribute('data-tool');
-    await order.last().dragTo(order.first());
+    const destination = await order.first().boundingBox();
+    await order.last().hover();
+    await page.mouse.down();
+    await page.mouse.move(destination.x + 5, destination.y + 5);
+    const slot = await page.locator("#tool-order .drop-slot").boundingBox();
+    assert.ok(Math.abs(slot.x - destination.x) < 1);
+    await page.mouse.up();
+    assert.equal(await page.locator("#tool-order .drop-slot").count(), 0);
     assert.equal(await order.first().getAttribute('data-tool'), movedTool);
     const selectGroup = name => page.getByRole('button', {name: 'Select all ' + name}).click();
     await selectGroup('holes');

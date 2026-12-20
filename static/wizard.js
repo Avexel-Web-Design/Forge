@@ -1872,20 +1872,41 @@
         if (e.button !== 0 || !e.isPrimary) return;
         chip.setPointerCapture(e.pointerId);
         chip.classList.add('dragging');
-        const centers = Array.from(row.children, el => {
+        const chips = Array.from(row.children);
+        const start = chip.getBoundingClientRect();
+        const centers = chips.map(el => {
           const rect = el.getBoundingClientRect();
           return rect.left + rect.width / 2;
         });
-        chip.onpointermove = event => {
-          chip.style.transform = 'translateX(' + (event.clientX - e.clientX) + 'px)';
-        };
-        chip.onpointerup = event => {
+        const slot = document.createElement('div');
+        slot.className = 'drop-slot';
+        slot.style.width = start.width + 'px';
+        row.append(slot);
+        const gap = parseFloat(getComputedStyle(row).columnGap);
+        const from = chips.indexOf(chip);
+        const widths = chips.map(el => el.getBoundingClientRect().width);
+        function preview(event) {
           const distances = centers.map(x => Math.abs(event.clientX - x));
-          move(distances.indexOf(Math.min(...distances)));
-        };
+          const target = distances.indexOf(Math.min(...distances));
+          let left = start.left - row.getBoundingClientRect().left;
+          chips.forEach((el, index) => {
+            if (el === chip) return;
+            const direction = from < index && index <= target ? -1 :
+              target <= index && index < from ? 1 : 0;
+            left -= direction * (widths[index] + gap);
+            el.style.transform = 'translateX(' + (direction * (start.width + gap)) + 'px)';
+          });
+          slot.style.left = left + 'px';
+          chip.style.transform = 'translate(' + (event.clientX - e.clientX) + 'px, -9px)';
+          return target;
+        }
+        preview(e);
+        chip.onpointermove = preview;
+        chip.onpointerup = event => move(preview(event));
         chip.onlostpointercapture = () => {
+          slot.remove();
+          for (const el of chips) el.style.transform = '';
           chip.classList.remove('dragging');
-          chip.style.transform = '';
           chip.onpointermove = chip.onpointerup = null;
         };
       };

@@ -636,3 +636,14 @@ input { accent-color: var(--accent); }
   #layout-tools { margin-bottom: 6px; }
   #layout-tools .btn { min-height: 30px; }
 }
+
+#tool-order { position: relative; }
+#tool-order button:not(.dragging) { transition: transform 140ms ease; }
+#tool-order .drop-slot {
+  position: absolute; top: 0; bottom: 0; box-sizing: border-box;
+  border: 1px dashed var(--accent); border-radius: 7px;
+  background: #ff6b001a; pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #tool-order button:not(.dragging) { transition: none; }
+}
