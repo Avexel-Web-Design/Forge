@@ -199,6 +199,22 @@
   // Remaining material is a heightmap texture; the box is raymarched against
   // it in the fragment shader. Bilinear filtering plus partial coverage at
   // the cutter rim gives smooth walls instead of a per-vertex staircase.
+  // Approximate real-world stock colors for the material preview.
+  const MATERIAL_COLORS = {
+    plywood: 0xc9a06a,
+    aluminum: 0xb4b9be, aluminum_6061: 0xb4b9be, aluminum_tube: 0xb4b9be,
+    polycarbonate: 0xbfd6e0, polycarb: 0xbfd6e0,
+    srpp: 0xe8e8e8,
+  };
+  function materialColor(id) {
+    id = String(id || '').toLowerCase();
+    if (MATERIAL_COLORS[id]) return MATERIAL_COLORS[id];
+    if (id.includes('alum')) return MATERIAL_COLORS.aluminum;
+    if (id.includes('ply') || id.includes('wood')) return MATERIAL_COLORS.plywood;
+    if (id.includes('poly')) return MATERIAL_COLORS.polycarbonate;
+    return 0xa1a6ad;
+  }
+
   function cutStock(width, depth, height, opts, moves) {
     const resolution = Math.min(400, Math.sqrt(6e6 / (width * depth)), 4096 / Math.max(width, depth));
     const nx = Math.max(2, Math.ceil(width * resolution));
@@ -224,6 +240,7 @@
         texel: { value: new THREE.Vector2(1 / nx, 1 / ny) },
         cell: { value: Math.min(dx, dy) },
         viewProjection: { value: new THREE.Matrix4() },
+        tint: { value: new THREE.Color(materialColor(opts.material)) },
       },
       vertexShader: `
         varying vec3 wp;
@@ -238,6 +255,7 @@
         uniform vec3 bmin, bmax;
         uniform vec2 texel;
         uniform mat4 viewProjection;
+        uniform vec3 tint;
         vec2 uvAt(vec3 p) {
           return vec2((p.x - bmin.x) / (bmax.x - bmin.x), (bmax.z - p.z) / (bmax.z - bmin.z));
         }
@@ -284,7 +302,7 @@
             normal = normalize(vec3(-sx, 1., sy));
           }
           float light = .55 + .45 * abs(dot(normal, normalize(vec3(.45, 1., .6))));
-          vec3 color = mix(vec3(.24, .26, .29), vec3(.63, .65, .68), clamp(p.y / thickness, 0., 1.));
+          vec3 color = tint * mix(.4, 1., clamp(p.y / thickness, 0., 1.));
           gl_FragColor = vec4(color * light, 1.);
           vec4 clip = viewProjection * vec4(p, 1.);
           gl_FragDepthEXT = clamp(.5 * clip.z / clip.w + .5, 0., 1.);

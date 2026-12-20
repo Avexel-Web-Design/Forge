@@ -1742,7 +1742,7 @@
     viewer.load(resp.gcode, {
       origin: origin,
       stockWidth: W, stockDepth: D,
-      stockHeight: stockH, toolDiameter: resp.tools?.[resp.preflight?.manual_tool] || state.tool_diameter,
+      stockHeight: stockH, material: state.material, toolDiameter: resp.tools?.[resp.preflight?.manual_tool] || state.tool_diameter,
     });
     dbg('preview', { w: W, d: D });
   }
