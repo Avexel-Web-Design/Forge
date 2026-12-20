@@ -1,11 +1,12 @@
 <!DOCTYPE html>
+{% set settings_page = source == 'upload' and request.path == '/settings' %}
 <html lang="en" data-theme="{{ theme|default('dark') }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/static/baywatch.webp">
     <title>Forge · 7790</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='tabs1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='tabs2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
 </head>
 <body data-source="{{ source }}">
@@ -13,7 +14,7 @@
     {% if source == 'upload' and request.path != '/settings' and request.args.get('project') %}
     {% include 'project-list.html' %}
     {% endif %}
-    <div id="wizard"{% if (source == "onshape" and not authenticated) or (source == "upload" and request.path != "/settings" and request.args.get("project")) %} hidden{% endif %}>
+    <div id="wizard"{% if settings_page %} data-page="settings"{% endif %}{% if (source == "onshape" and not authenticated) or (source == "upload" and request.path != "/settings" and request.args.get("project")) %} hidden{% endif %}>
         <main id="wiz-body">
             {% if source == 'upload' %}
             <div id="project-tools" hidden>
@@ -23,7 +24,7 @@
             </div>
             {% endif %}
             <!-- ===== SETUP ===== -->
-            <section class="step" data-step="setup">
+            <section class="step" data-step="setup"{% if settings_page %} hidden{% endif %}>
                 <h2>Setup</h2>
 
                 {% if machines and machines|length > 1 %}
@@ -157,7 +158,7 @@
                 <div class="errors" id="toolpaths-errors" role="alert"></div>
             </section>
 
-            <section class="step" data-step="settings" hidden>
+            <section class="step" data-step="settings"{% if not settings_page %} hidden{% endif %}>
                 <h2>Machine settings</h2>
                 <p class="hint">AltMill MK2 4×4 · Shared by the entire team. Changes apply to newly generated programs.</p>
                 <div class="settings-layout">
@@ -257,7 +258,7 @@
 
             <nav id="wiz-nav" aria-label="Step navigation">
                 <button type="button" id="btn-back" class="btn" disabled>Back</button>
-                <button type="button" id="btn-next" class="btn primary">Next</button>
+                <button type="button" id="btn-next" class="btn primary"{% if settings_page %} hidden{% endif %}>Next</button>
                 <!-- Final action (Preview step). Split button: main action + a caret to switch
                      between Download and Send to Google Drive (caret only when Drive is configured). -->
                 <button type="button" id="cnc-send" class="btn" hidden disabled>Send to CNC</button>

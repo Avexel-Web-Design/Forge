@@ -23,6 +23,14 @@ try {
       : await store(request);
     await route.fulfill({ status: res.status, json: await res.json() });
   });
+  // Check the server-rendered first paint before the wizard can change steps.
+  const initial = await browser.newPage({ javaScriptEnabled: false });
+  await initial.goto(base + '/settings');
+  assert.ok(await initial.isVisible('[data-step="settings"] h2'));
+  assert.equal(await initial.isVisible('[data-step="setup"]'), false);
+  assert.equal(await initial.isVisible('#btn-next'), false);
+  assert.equal(await initial.isVisible('#machine-form'), false);
+  await initial.close();
   await page.goto(base + '/settings');
   const receiver = page.getByRole('tab',{name:'AltMill receiver'});
   await page.waitForSelector('#machine-form input:enabled');
