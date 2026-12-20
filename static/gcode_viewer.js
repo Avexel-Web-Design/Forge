@@ -61,7 +61,7 @@
     this.controls.minDistance = 1;
     this.controls.maxDistance = 500;
     this.controls.maxPolarAngle = Math.PI;
-    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
     this.controls.update();
 
     this.optimalCam = { x: 10, y: 10, z: 10 };
