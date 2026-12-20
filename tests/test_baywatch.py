@@ -92,13 +92,13 @@ def test_hosted_origin_gate(monkeypatch):
     monkeypatch.setenv('FLASK_SECRET_KEY', 'fixture')
     monkeypatch.setenv('CAM_ORIGIN_KEY', 'test-key')
     client = app.test_client()
-    assert client.get('/app').status_code == 403
+    assert client.get('/').status_code == 403
     headers = {'X-Cam-Key': 'test-key', 'X-Cam-Account': '42'}
-    assert client.get('/app', headers=headers).status_code == 200
+    assert client.get('/', headers=headers).status_code == 200
     with client.session_transaction() as session:
         session['onshape_tokens'] = {'access_token': 'test'}
     headers['X-Cam-Account'] = '43'
-    assert client.get('/app', headers=headers).status_code == 200
+    assert client.get('/', headers=headers).status_code == 200
     with client.session_transaction() as session:
         assert 'onshape_tokens' not in session
 

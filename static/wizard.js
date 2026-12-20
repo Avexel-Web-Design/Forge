@@ -1,5 +1,5 @@
 /* PenguinCAM multi-part wizard.
- * One codebase for the standalone (/app, source=upload) and embedded
+ * One codebase for the standalone (/, source=upload) and embedded
  * (/onshape-panel, source=onshape) contexts; the part source is the only
  * difference and is selected via window.PenguinCAM.source.
  */
@@ -348,7 +348,7 @@
   }
 
   function pageUrl(name) {
-    return (name === 'setup' ? '/app' : '/app/' + name) + location.search;
+    return (name === 'setup' ? '/' : '/' + name) + location.search;
   }
 
   var previewRequest;

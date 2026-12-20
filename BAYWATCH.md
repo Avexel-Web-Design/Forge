@@ -11,7 +11,7 @@ uv pip install -r requirements.txt pytest
 .venv/bin/gunicorn --bind 127.0.0.1:7790 frc_cam_gui_app:app
 ```
 
-Open http://127.0.0.1:7790/app and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. Check the preview and downloaded text for T2, T1, T3 and T2 in order. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
+Open http://127.0.0.1:7790/ and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. Check the preview and downloaded text for T2, T1, T3 and T2 in order. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
 
 ## Limits before machine use
 

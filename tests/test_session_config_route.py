@@ -9,7 +9,7 @@ def test_locked_profile():
         session['upload_config_data'] = {'team': {'name': 'Override'}}
     for body in ({}, {'yaml': 'team: {name: Override}'}):
         assert client.post('/session/config', json=body).status_code == 403
-    page = client.get('/app').get_data(as_text=True)
+    page = client.get('/').get_data(as_text=True)
     assert 'Override' not in page
     assert 'defaultTool: 0.25' in page
     assert 'Baywatch Robotics' in page

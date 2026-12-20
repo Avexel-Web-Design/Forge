@@ -11,12 +11,12 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const check = async step => {
-      assert.equal(new URL(page.url()).pathname, step === 'setup' ? '/app' : '/app/' + step);
+      assert.equal(new URL(page.url()).pathname, step === 'setup' ? '/' : '/' + step);
       assert.deepEqual(await page.locator('.step:visible').evaluateAll(nodes => nodes.map(n => n.dataset.step)), [step]);
       assert.equal(await page.locator('[aria-current="step"]').getAttribute('data-step'), step);
       assert.equal(await page.locator('#wiz-body').evaluate(el => el.scrollWidth <= el.clientWidth), true);
     };
-    await page.goto('http://127.0.0.1:7790/app');
+    await page.goto('http://127.0.0.1:7790/');
     await check('setup');
     await page.selectOption('#f-material', 'srpp');
     await page.click('#btn-next');

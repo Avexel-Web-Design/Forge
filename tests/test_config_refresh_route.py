@@ -7,7 +7,7 @@ from frc_cam_gui_app import app
 def test_server_profile_in_both_modes():
     client = app.test_client()
     with patch('onshape_integration.OnshapeClient._make_api_request') as call:
-        for path in ('/app', '/onshape/element-panel'):
+        for path in ('/', '/onshape/element-panel'):
             html = client.get(path).get_data(as_text=True)
             assert 'Baywatch CAM' in html and '49.0' in html
             assert '/config/refresh' not in html
@@ -17,4 +17,4 @@ def test_server_profile_in_both_modes():
 
 
 def test_no_external_access():
-    assert app.test_client().get('/app', environ_overrides={'REMOTE_ADDR': '192.0.2.3'}).status_code == 403
+    assert app.test_client().get('/', environ_overrides={'REMOTE_ADDR': '192.0.2.3'}).status_code == 403

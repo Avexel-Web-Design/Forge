@@ -18,7 +18,7 @@ test("guest requests cannot use DXF, downloads, or panel data", async () => {
   for (const path of ["/download/x","/part-outline","/session/verify","/onshape/export-face"]) {
     assert.equal((await gate(new Request(cam+path), env, block)).status, 403);
   }
-  for (const path of ["/", "/app", "/app/parts", "/app/layout", "/app/preview"]) {
+  for (const path of ["/", "/parts", "/layout", "/preview"]) {
     assert.equal((await gate(new Request(cam+path), env, block)).headers.get("Location"), dash+"/cam-login");
   }
   const kiosk = new Request(dash+"/cam-login",{headers:{cookie:"learnfrc_kiosk=1; learnfrc_google_session=token"}});
@@ -36,13 +36,22 @@ test("approved dashboard session, handoff origin and revocation", async () => {
   assert.equal((await gate(post(cam),env,block)).status,403);
   const login = await gate(post(dash),env,block);
   assert.equal(login.status,303);
-  assert.equal(login.headers.get("location"), cam + "/app");
+  assert.equal(login.headers.get("location"), cam + "/");
   const cookie = login.headers.get("Set-Cookie").split(";")[0];
-  const request = new Request(cam+"/app",{headers:{cookie:cookie+"; session=abc; unrelated=drop","X-Cam-Account":"attacker"}});
+  const request = new Request(cam+"/",{headers:{cookie:cookie+"; session=abc; unrelated=drop","X-Cam-Account":"attacker"}});
   await gate(request,env,req=>{
     assert.equal(req.headers.get("X-Cam-Account"),"7790");
     assert.equal(req.headers.get("Cookie"),"session=abc");
   });
   const revoked = {...env, DASHBOARD:{prepare:()=>({bind:()=>({first:async()=>null})})}};
   assert.equal((await gate(request,revoked,block)).status,302);
+});
+
+
+test("legacy bookmarks redirect to clean URLs with query strings intact", async () => {
+  for (const path of ["", "/", "/parts", "/layout", "/preview"]) {
+    const res = await gate(new Request(cam + "/app" + path + "?debug=1"), env, block);
+    assert.equal(res.status, 308);
+    assert.equal(res.headers.get("location"), cam + (path || "/") + "?debug=1");
+  }
 });

@@ -659,35 +659,27 @@ def session_verify():
     return jsonify({'ok': False, 'error': 'Verification failed.'}), 403
 
 
-def _serve_wizard_upload():
-    """Render the multi-part wizard full-screen in DXF-upload (non-Onshape) mode.
-
-    Shared by the root route and the `/app` alias. NO Onshape OAuth: the anonymous
-    upload flow is bot-gated by Cloudflare Turnstile (see /session/verify) and
-    always uses DEFAULT team config — it never calls an Onshape API (no
-    permissions in this scenario). The Onshape-panel flow is served separately by
-    `_serve_onshape_panel` and is unchanged.
-    """
+@app.route('/parts')
+@app.route('/layout')
+@app.route('/preview')
+@app.route('/')
+def index():
+    """Serve the standalone DXF wizard. The browser keeps the job between steps."""
     return render_template('wizard.html', source='upload', authenticated=True,
                            onshape_ctx={}, theme='dark',
                            turnstile_sitekey=TURNSTILE_SITE_KEY,
                            **_app_template_context(force_defaults=True))
 
 
-@app.route('/')
-def index():
-    """Render the main app: the multi-part wizard, full-screen, in DXF-upload mode."""
-    return _serve_wizard_upload()
-
-
 @app.route('/app/parts')
 @app.route('/app/layout')
 @app.route('/app/preview')
-@app.route('/app')
+@app.route('/app', strict_slashes=False)
 def wizard_app():
-    """Alias for the root route: the standalone (DXF upload) wizard. Kept so existing
-    links to /app keep working; both it and / render the same full-screen upload wizard."""
-    return _serve_wizard_upload()
+    target = request.path.removeprefix('/app') or '/'
+    if request.query_string:
+        target += '?' + request.query_string.decode('latin1')
+    return redirect(target, code=308)
 
 
 def _clean_onshape_id(value):

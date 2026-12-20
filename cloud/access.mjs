@@ -56,19 +56,23 @@ export async function gate(request, env, forward) {
       `frame-ancestors 'none'; form-action ${cam}; script-src 'nonce-${nonce}'`);
   }
   if (url.origin !== cam) return deny();
+  if (/^\/app(?:\/(?:parts|layout|preview)?)?$/.test(url.pathname)) {
+    url.pathname = url.pathname.slice(4) || "/";
+    return Response.redirect(url, 308);
+  }
   if (url.pathname === "/session/dashboard") {
     if (request.method !== "POST" || request.headers.get("origin") !== dash) return deny();
     const sid = await open(key, (await request.formData()).get("ticket"), "handoff");
     if (!sid || !await member(env, sid)) return deny();
     const value = await seal(key, sid, cam, "8h");
-    return new Response(null, {status: 303, headers: {Location: cam + "/app", "Cache-Control": "no-store",
+    return new Response(null, {status: 303, headers: {Location: cam + "/", "Cache-Control": "no-store",
       "Set-Cookie": cookieName + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=28800"}});
   }
   if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== cam) return deny();
   const sid = await open(key, cookie(request, cookieName), cam);
   const actor = sid && await member(env, sid);
   if (!actor) {
-    if (["/", "/app", "/app/parts", "/app/layout", "/app/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
+    if (["/", "/parts", "/layout", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/cam-login", 302);
     if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
       return html('<a href="' + dash + '/cam-login" target="_blank" rel="noopener">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
     }
