@@ -2296,6 +2296,48 @@ def build_multilayer_dxf(client, did, wid, eid, face_id, body_id, face_normal,
     return dxf_bytes, detected_thickness
 
 
+def _token_file(user_id):
+    """Server-side token file for a hosted Dashboard account ('account:<id>'), else None."""
+    if not str(user_id).startswith('account:') or not user_id[8:].isdecimal():
+        return None
+    root = os.path.join(os.getenv('BAYWATCH_DATA', os.path.expanduser('~/.local/share/baywatch-cam')),
+                        'onshape-tokens')
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    return os.path.join(root, user_id[8:] + '.json')
+
+
+def _read_tokens(user_id):
+    path = _token_file(user_id)
+    if path is None:
+        return session.get('onshape_tokens')
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _write_tokens(user_id, tokens):
+    path = _token_file(user_id)
+    if path is None:
+        if tokens is None:
+            session.pop('onshape_tokens', None)
+        else:
+            session['onshape_tokens'] = tokens
+        return
+    if tokens is None:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    tmp = path + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        json.dump(tokens, f)
+    os.replace(tmp, path)
+
+
 class OnshapeSessionManager:
     """
     Manages Onshape OAuth sessions using Flask session (encrypted cookies).
@@ -2313,12 +2355,12 @@ class OnshapeSessionManager:
             client: OnshapeClient with valid tokens
         """
         # Store only the serializable token data in Flask session
-        session['onshape_tokens'] = {
+        _write_tokens(user_id, {
             'access_token': client.access_token,
             'refresh_token': client.refresh_token,
             'expires_at': client.token_expires.isoformat() if client.token_expires else None,
             'created': datetime.now().isoformat()
-        }
+        })
         client.session_created = datetime.now()
         self._register(client)
 
@@ -2332,7 +2374,7 @@ class OnshapeSessionManager:
         Returns:
             OnshapeClient with tokens restored, or None if not authenticated
         """
-        tokens = session.get('onshape_tokens')
+        tokens = _read_tokens(user_id)
         if not tokens:
             return None
 
@@ -2373,7 +2415,7 @@ class OnshapeSessionManager:
         except RuntimeError:
             pass  # no request context (CLI/test use); caller persists explicitly
 
-    def update_session_tokens(self, client):
+    def update_session_tokens(self, client, user_id=None):
         """
         Update session tokens after potential refresh.
 
@@ -2387,12 +2429,13 @@ class OnshapeSessionManager:
             return
 
         # Update session with potentially-refreshed tokens
-        session['onshape_tokens'] = {
+        previous = _read_tokens(user_id) or {}
+        _write_tokens(user_id, {
             'access_token': client.access_token,
             'refresh_token': client.refresh_token,
             'expires_at': client.token_expires.isoformat() if client.token_expires else None,
-            'created': session.get('onshape_tokens', {}).get('created', datetime.now().isoformat())
-        }
+            'created': previous.get('created', datetime.now().isoformat())
+        })
 
     def clear_session(self, user_id):
         """
@@ -2401,8 +2444,7 @@ class OnshapeSessionManager:
         Args:
             user_id: User identifier (unused - operates on session cookie)
         """
-        if 'onshape_tokens' in session:
-            del session['onshape_tokens']
+        _write_tokens(user_id, None)
 
 
 # Global session manager (stateless - all state in Flask session cookies)

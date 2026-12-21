@@ -4,6 +4,10 @@ const dash = "https://dash.frc7790.com";
 export const forge = "https://forge.frc7790.com";
 export const legacy = "https://cam.frc7790.com";
 const cookieName = "__Host-baywatch";
+// Browsers such as Brave never send Forge's cookie to the panel inside Onshape, so the
+// panel carries a bearer token minted in a first-party sign-in window instead.
+const panelAudience = forge + "/panel";
+const panelRoutes = ["/onshape/element-panel", "/onshape-panel"];
 const cookie = (req, name) => req.headers.get("cookie")?.split(/;\s*/).find(c => c.startsWith(name + "="))?.slice(name.length + 1);
 const deny = () => new Response("Sign in through the team dashboard.", { status: 403 });
 const html = (body, policy) => new Response(body, { headers: {
@@ -43,7 +47,9 @@ export async function gate(request, env, forward) {
   }
   // Only forward a project identifier through login, never an arbitrary return URL.
   const project = url.searchParams.get("project");
-  const suffix = /^[a-f0-9-]{36}$/i.test(project || "") ? "?project=" + project : "";
+  const panel = url.searchParams.get("panel") === "1";
+  const suffix = panel ? "?panel=1" : /^[a-f0-9-]{36}$/i.test(project || "") ? "?project=" + project : "";
+  const landing = panel ? forge + "/session/panel" : forge + "/" + suffix;
   if (!env.CAM_LOGIN_KEY || env.CAM_LOGIN_KEY.length < 32) return deny();
   const key = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.CAM_LOGIN_KEY)));
   if (url.origin === dash) {
@@ -52,7 +58,7 @@ export async function gate(request, env, forward) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token || ""));
     const sid = "google:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     if (!token || !await member(env, sid)) {
-      return html(`<p><a href="/login" target="_blank" rel="noopener">Sign in to Dashboard</a>, then <a href="${forge}/${suffix}">continue to Forge</a>.</p>`, "frame-ancestors 'none'");
+      return html(`<p><a href="/login" target="_blank" rel="noopener">Sign in to Dashboard</a>, then <a href="${landing}">continue to Forge</a>.</p>`, "frame-ancestors 'none'");
     }
     const ticket = await seal(key, sid, "handoff", "60s");
     const nonce = crypto.randomUUID();
@@ -74,18 +80,38 @@ export async function gate(request, env, forward) {
     const sid = await open(key, (await request.formData()).get("ticket"), "handoff");
     if (!sid || !await member(env, sid)) return deny();
     const value = await seal(key, sid, forge, "8h");
-    return new Response(null, {status: 303, headers: {Location: forge + "/" + suffix, "Cache-Control": "no-store",
+    return new Response(null, {status: 303, headers: {Location: landing, "Cache-Control": "no-store",
       "Set-Cookie": cookieName + "=" + value + "; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=28800"}});
   }
-  if (!["GET","HEAD"].includes(request.method) && request.headers.get("origin") !== forge) return deny();
-  const sid = await open(key, cookie(request, cookieName), forge);
+  const read = ["GET","HEAD"].includes(request.method);
+  if (!read && request.headers.get("origin") !== forge) return deny();
+  if (url.pathname === "/session/panel") {
+    // First-party sign-in window opened by the panel: hand it a panel token and close.
+    const sid = read && await open(key, cookie(request, cookieName), forge);
+    if (!sid || !await member(env, sid)) return read ? Response.redirect(dash + "/forge-login?panel=1", 302) : deny();
+    const token = await seal(key, sid, panelAudience, "8h");
+    const nonce = crypto.randomUUID();
+    return html(`<!doctype html><title>Forge</title><p>Signed in. You can close this window.</p>
+      <script nonce="${nonce}">if (window.opener) { opener.postMessage({forgeToken: ${JSON.stringify(token)}}, ${JSON.stringify(forge)}); close(); }</script>`,
+      `frame-ancestors 'none'; script-src 'nonce-${nonce}'`);
+  }
+  const bearer = request.headers.get("authorization")?.match(/^Bearer ([\w.-]+)$/)?.[1]
+    || (read ? url.searchParams.get("forge_token") : null);
+  const sid = await open(key, cookie(request, cookieName), forge) || await open(key, bearer, panelAudience);
   const actor = sid && await member(env, sid);
   if (!actor) {
     if (["/", "/parts", "/layout", "/toolpaths", "/settings", "/preview"].includes(url.pathname)) return Response.redirect(dash + "/forge-login" + suffix, 302);
-    if (["/onshape/element-panel", "/onshape-panel"].includes(url.pathname)) {
-      return html('<a href="' + dash + '/forge-login" target="_top">Sign in with Dashboard</a>, then reopen this panel.', "frame-ancestors https://*.onshape.com");
+    if (read && panelRoutes.includes(url.pathname)) return panelSignIn();
+    // Page assets carry no credentials when the panel signs in with a token.
+    if (read && url.pathname.startsWith("/static/")) {
+      const headers = new Headers({"X-Cam-Key": env.CAM_ORIGIN_KEY, "X-Forwarded-Proto": "https", "X-Forwarded-Host": url.host});
+      return forward(new Request(url, {method: request.method, headers, redirect: "manual"}));
     }
     return deny();
+  }
+  if (read && url.searchParams.has("forge_token")) {
+    url.searchParams.delete("forge_token");
+    request = new Request(url, request);
   }
   const headers = new Headers(request.headers);
   for (const h of ["authorization","cookie","x-forwarded-host","x-forwarded-proto","x-cam-account","x-cam-key"]) headers.delete(h);
@@ -100,4 +126,42 @@ export async function gate(request, env, forward) {
   headers.set("X-Forwarded-Proto", "https");
   headers.set("X-Forwarded-Host", url.host);
   return forward(new Request(request, { headers, redirect: "manual" }));
+}
+
+// Shown in the Onshape panel until it holds a valid token. It reuses a saved token, or
+// opens the first-party sign-in window, which falls back to a button if popups need a click.
+function panelSignIn() {
+  const nonce = crypto.randomUUID();
+  return html(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Forge</title>
+<style nonce="${nonce}">
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#eee;font:15px/1.5 system-ui,sans-serif;text-align:center}
+  main{padding:24px;max-width:280px}h1{font-size:22px;margin:0 0 8px}p{color:#aaa;margin:0 0 16px}
+  button{background:#ff6b00;color:#000;border:0;border-radius:8px;padding:10px 18px;font:600 15px system-ui,sans-serif;cursor:pointer}
+</style>
+<main><h1>Forge</h1><p id="note">Signing in...</p><button id="go" hidden>Sign in to Forge</button></main>
+<script nonce="${nonce}">
+  const url = new URL(location.href), failed = url.searchParams.has("forge_token");
+  let store = null;
+  try { store = localStorage; } catch {}
+  const use = token => {
+    try { store?.setItem("forgeToken", token); } catch {}
+    url.searchParams.set("forge_token", token);
+    location.replace(url);
+  };
+  const saved = store?.getItem("forgeToken");
+  if (saved && !failed) use(saved);
+  else {
+    try { store?.removeItem("forgeToken"); } catch {}
+    addEventListener("message", e => {
+      if (e.origin === location.origin && typeof e.data?.forgeToken === "string") use(e.data.forgeToken);
+    });
+    const popup = () => window.open("/session/panel", "forge-sign-in", "popup,width=480,height=640");
+    const button = document.getElementById("go");
+    button.onclick = () => { popup(); document.getElementById("note").textContent = "Finish signing in in the new window."; };
+    if (!popup()) {
+      document.getElementById("note").textContent = "Sign in with your team Dashboard account to use Forge here.";
+      button.hidden = false;
+    } else document.getElementById("note").textContent = "Finish signing in in the new window.";
+  }
+</script>`, `frame-ancestors https://*.onshape.com; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`);
 }

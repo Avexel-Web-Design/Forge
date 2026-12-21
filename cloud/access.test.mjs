@@ -85,3 +85,38 @@ test("old project links survive the move to Forge and Dashboard handoff", async 
   assert.equal(login.headers.get("location"),cam + "/" + suffix);
   assert.equal((await gate(new Request(old+"/api/projects",{method:"POST"}),env,block)).status,403);
 });
+
+test("Onshape panel signs in with a token when the browser withholds cookies", async () => {
+  const panel = cam + "/onshape/element-panel?documentId=d";
+  const guest = await gate(new Request(panel), env, block);
+  assert.equal(guest.status, 200);
+  assert.match(guest.headers.get("Content-Security-Policy"), /frame-ancestors https:\/\/\*\.onshape\.com/);
+  assert.match(await guest.text(), /\/session\/panel/);
+  // Assets load without credentials, with only the origin key.
+  await gate(new Request(cam + "/static/wizard.js"), env, req => {
+    assert.equal(req.headers.get("X-Cam-Key"), "test");
+    assert.equal(req.headers.get("X-Cam-Account"), null);
+  });
+  assert.equal((await gate(new Request(cam + "/static/x", {method: "POST", headers: {origin: cam}}), env, block)).status, 403);
+  // The sign-in window goes through Dashboard and lands back on /session/panel.
+  assert.equal((await gate(new Request(cam + "/session/panel"), env, block)).headers.get("location"), dash + "/forge-login?panel=1");
+  const handoff = await gate(new Request(dash + "/forge-login?panel=1", {headers: {cookie: "learnfrc_google_session=fixture"}}), env, block);
+  const page = await handoff.text();
+  const ticket = page.match(/value="([^"]+)"/)[1];
+  const login = await gate(new Request(page.match(/action="([^"]+)"/)[1], {
+    method: "POST", headers: {origin: dash}, body: new URLSearchParams({ticket})}), env, block);
+  assert.equal(login.headers.get("location"), cam + "/session/panel");
+  const cookie = login.headers.get("Set-Cookie").split(";")[0];
+  const minted = await (await gate(new Request(cam + "/session/panel", {headers: {cookie}}), env, block)).text();
+  const token = JSON.parse(minted.match(/forgeToken: ("[^"]+")/)[1]);
+  // The token opens the panel page and authenticates API calls.
+  await gate(new Request(panel + "&forge_token=" + token), env, req => {
+    assert.equal(req.headers.get("X-Cam-Account"), "7790");
+    assert.equal(new URL(req.url).searchParams.get("forge_token"), null);
+  });
+  await gate(new Request(cam + "/onshape/export-face", {method: "POST", headers: {origin: cam, authorization: "Bearer " + token}}),
+    env, req => assert.equal(req.headers.get("authorization"), null));
+  // It is not a cookie substitute, and a cookie value is not a panel token.
+  assert.equal((await gate(new Request(cam + "/download/x", {headers: {cookie: "__Host-baywatch=" + token}}), env, block)).status, 403);
+  assert.equal((await gate(new Request(cam + "/download/x", {headers: {authorization: "Bearer " + cookie.split("=")[1]}}), env, block)).status, 403);
+});

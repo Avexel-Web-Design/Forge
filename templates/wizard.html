@@ -8,6 +8,39 @@
     <title>Forge · 7790</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='wizard.css', v='tabs2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='cutting.css', v='checks1') }}">
+    {% if source == 'onshape' %}
+    <script>
+      // Inside Onshape the browser may withhold Forge's cookie (Brave always does), so the
+      // sign-in page hands this page a token in its URL. Send it with every Forge request.
+      (function () {
+        var url = new URL(location.href), token = url.searchParams.get('forge_token');
+        if (token) {
+          try { localStorage.setItem('forgeToken', token); } catch (e) {}
+          url.searchParams.delete('forge_token');
+          history.replaceState(history.state, '', url);
+          window.FORGE_TOKEN = token;
+          var send = window.fetch;
+          window.fetch = function (input, init) {
+            var target = new URL(input instanceof Request ? input.url : String(input), location.href);
+            if (target.origin !== location.origin) return send.call(this, input, init);
+            init = Object.assign({}, init);
+            var headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+            headers.set('Authorization', 'Bearer ' + token);
+            init.headers = headers;
+            return send.call(this, input, init);
+          };
+        }
+        // Onshape sign-in runs in its own window, then the panel reloads.
+        window.forgeConnectOnshape = function (event) {
+          if (event) event.preventDefault();
+          window.open('/onshape/auth?popup=1', 'forge-onshape', 'popup,width=520,height=720');
+        };
+        addEventListener('message', function (e) {
+          if (e.origin === location.origin && e.data && e.data.onshapeConnected) location.reload();
+        });
+      })();
+    </script>
+    {% endif %}
 </head>
 <body data-source="{{ source }}">
     {% include 'forge-header.html' %}
@@ -301,8 +334,8 @@
             <p>Forge needs access to your Onshape document to read parts.</p>
             {% endif %}
             {% if oauth_ready %}
-            <a class="btn primary" href="/onshape/auth" target="_top">Connect in this tab</a>
-            <p class="hint">Return to your document after signing in.</p>
+            <a class="btn primary" href="/onshape/auth?popup=1" target="forge-onshape" onclick="forgeConnectOnshape(event)">Connect Onshape</a>
+            <p class="hint">Sign in in the new window. This panel reloads when you're done.</p>
             {% else %}
             <p>Onshape sign-in is not set up yet. <a href="/" target="_top">Upload a DXF instead</a>.</p>
             {% endif %}

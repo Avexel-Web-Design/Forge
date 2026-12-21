@@ -341,7 +341,11 @@ POST_PROCESSOR = SCRIPT_DIR / 'frc_cam_postprocessor.py'
 # ============================================================================
 
 def get_current_user_id():
-    """Get the current user ID from session"""
+    """Hosted: the Dashboard account, so Onshape tokens are kept on the server per member
+    and reach the panel even when the browser won't send it cookies. Local: the session."""
+    actor = request.headers.get('X-Cam-Account', '') if os.getenv('BAYWATCH_HOSTED') == '1' else ''
+    if actor.isdecimal():
+        return 'account:' + actor
     return session.get('user_email', 'default_user')
 
 def normalize_material(material):
@@ -361,6 +365,9 @@ def baywatch_access():
     if hosted:
         key = os.getenv('CAM_ORIGIN_KEY')
         actor = request.headers.get('X-Cam-Account', '')
+        if (request.endpoint == 'static' and request.method in ('GET', 'HEAD') and key
+                and secrets.compare_digest(request.headers.get('X-Cam-Key', ''), key)):
+            return None  # page assets; the panel loads them without a cookie
         if (not key or not actor.isdecimal() or not os.getenv('FLASK_SECRET_KEY')
                 or not secrets.compare_digest(request.headers.get('X-Cam-Key', ''), key)):
             return jsonify(error='Dashboard login required'), 403
@@ -397,7 +404,7 @@ def _persist_onshape_tokens(response):
             log(f"[ONSHAPE-AUTH] ref={client.auth_failure_ref} dropped dead Onshape "
                 f"credentials from the session; the user will be asked to Connect")
         elif client is not None and client.tokens_refreshed:
-            session_manager.update_session_tokens(client)
+            session_manager.update_session_tokens(client, get_current_user_id())
             client.tokens_refreshed = False
             log("🔄 Onshape tokens refreshed and saved to session")
     return response
@@ -1667,6 +1674,7 @@ def onshape_auth():
 
         # Store state in session for verification
         session['onshape_oauth_state'] = state
+        session['onshape_oauth_popup'] = request.args.get('popup') == '1'
 
         # Get authorization URL
         auth_url = client.get_authorization_url(state=state)
@@ -1728,6 +1736,13 @@ def onshape_oauth_callback():
         except Exception:
             pass
 
+        if session.pop('onshape_oauth_popup', False):
+            # Opened from the Onshape panel: tell it to reload, then close this window.
+            resp = make_response(
+                '<!doctype html><title>Forge</title><p>Onshape connected. You can close this window.</p>'
+                '<script>if (window.opener) { opener.postMessage({onshapeConnected: true}, location.origin); close(); }</script>')
+            resp.headers['Cache-Control'] = 'no-store'
+            return resp
         return redirect('/?onshape_connected=true')
         
     except Exception as e:
@@ -1830,7 +1845,7 @@ def onshape_export_face():
                         version_id=vid, microversion_id=mvid)
                 except Exception as e:
                     log(f"[EXPORT] 2D thickness discovery failed (non-fatal): {e}")
-        session_manager.update_session_tokens(client)
+        session_manager.update_session_tokens(client, get_current_user_id())
         if not dxf_bytes:
             # NOT 502: Cloudflare replaces any origin 502/504 body with its own error
             # page, so a gateway status here reaches the user as opaque HTML.
@@ -1929,7 +1944,7 @@ def onshape_status():
             user_info = client.get_user_info()
 
             # Save potentially-refreshed tokens back to session
-            session_manager.update_session_tokens(client)
+            session_manager.update_session_tokens(client, get_current_user_id())
 
             return jsonify({
                 'available': True,
@@ -2103,7 +2118,7 @@ def debug_onshape_faces():
         )
 
         # Save potentially-refreshed tokens back to session
-        session_manager.update_session_tokens(client)
+        session_manager.update_session_tokens(client, get_current_user_id())
 
         return jsonify({
             'success': True,

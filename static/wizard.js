@@ -695,9 +695,10 @@
       window.PenguinCAM.onAuthExpired = function (_, msg) {
         setSel((msg || 'Your Onshape session expired.') + ' ');
         var link = document.createElement('a');
-        link.href = '/onshape/auth';
-        link.target = '_top';
-        link.textContent = 'Reconnect Onshape in this tab';
+        link.href = '/onshape/auth?popup=1';
+        link.target = 'forge-onshape';
+        link.onclick = window.forgeConnectOnshape;
+        link.textContent = 'Reconnect Onshape';
         $('#select-status').appendChild(link);
       };
       window.PenguinCAM.onSelectionError = function (msg) {
@@ -1807,6 +1808,20 @@
   }
 
   function doDownload(token) {
+    if (window.FORGE_TOKEN) {
+      // In the Onshape panel a plain link carries no credentials, so fetch the file.
+      return fetch('/download/' + encodeURIComponent(token)).then(function (r) {
+        if (!r.ok) throw new Error('Download unavailable. Regenerate the preview.');
+        var name = (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)/i);
+        return r.blob().then(function (blob) {
+          var a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = name ? name[1] : 'Forge.nc';
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 30000);
+        });
+      }).catch(function (e) { $('#preview-errors').textContent = e.message; });
+    }
     var link = document.createElement('a');
     link.href = '/download/' + encodeURIComponent(token);
     link.download = '';
