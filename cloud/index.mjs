@@ -59,6 +59,18 @@ export class Budget extends DurableObject {
       if (request.method === "POST") await storage.put(key, count + 1);
       return Response.json(count);
     }
+    // Onshape OAuth tokens per Dashboard account, so a container restart keeps them.
+    const account = path.match(/^\/onshape-tokens\/(\d{1,12})$/)?.[1];
+    if (account) {
+      const key = "onshape-tokens:" + account;
+      if (request.method === "PUT") await storage.put(key, await request.text());
+      else if (request.method === "DELETE") await storage.delete(key);
+      else {
+        const value = await storage.get(key);
+        return value ? new Response(value, {headers: {"Content-Type": "application/json"}}) : new Response(null, {status: 404});
+      }
+      return new Response(null, {status: 204});
+    }
     if (!/^\/[a-f0-9]{64}$/.test(path)) return new Response(null, {status: 400});
     // Immutable blobs can exceed a single storage value. Publish them atomically.
     if (request.method === "PUT") {

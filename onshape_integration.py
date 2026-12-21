@@ -2308,7 +2308,22 @@ def _token_file(user_id):
     return os.path.join(root, user_id[8:] + '.json')
 
 
+def _token_store(user_id, method, body=None):
+    """Hosted: keep an account's tokens in the Worker's Durable Object (BAYWATCH_BUDGET),
+    which outlives container restarts. Returns the response, or None when not hosted."""
+    remote = os.getenv('BAYWATCH_BUDGET')
+    if not remote or not str(user_id).startswith('account:') or not user_id[8:].isdecimal():
+        return None
+    response = requests.request(method, f"{remote}/onshape-tokens/{user_id[8:]}", data=body, timeout=10)
+    if response.status_code != 404:
+        response.raise_for_status()
+    return response
+
+
 def _read_tokens(user_id):
+    remote = _token_store(user_id, 'GET')
+    if remote is not None:
+        return remote.json() if remote.status_code == 200 else None
     path = _token_file(user_id)
     if path is None:
         return session.get('onshape_tokens')
@@ -2320,6 +2335,9 @@ def _read_tokens(user_id):
 
 
 def _write_tokens(user_id, tokens):
+    if _token_store(user_id, 'DELETE' if tokens is None else 'PUT',
+                    None if tokens is None else json.dumps(tokens)) is not None:
+        return
     path = _token_file(user_id)
     if path is None:
         if tokens is None:
