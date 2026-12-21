@@ -2261,7 +2261,7 @@
         custom.setAttribute('aria-pressed', String(typeof value === 'number'));
         levels.hidden = value !== 'cad' || targets.length !== 1;
         if (!levels.hidden) {
-          const steps = first.cadDepths.map(d => d === null ? 'Through' : format(d) + ' ' + unit);
+          const steps = first.cadDepths.map(d => d === null ? 'Through' : (d * factor).toFixed(4) + ' ' + unit);
           levels.textContent = steps.length ? steps.join(' → ') : 'Nothing below the top face';
         }
         for (const el of ops.children) el.setAttribute('aria-pressed', String(op === el.value));
