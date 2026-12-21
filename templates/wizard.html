@@ -228,7 +228,7 @@
                         </section>
                         <section id="onshape-settings" hidden>
                             <h3>Onshape</h3>
-                            <p class="hint">Onshape calls this year · {{ api_calls }} / ~{{ api_limit }}</p>
+                            <p class="hint">Onshape calls this year · {{ api_calls }} / {{ api_limit }}</p>
                             {% if api_calls >= api_limit * 0.8 %}<strong role="alert">API budget low. Use DXF upload.</strong>{% endif %}
                         </section>
                     </div>
