@@ -1152,7 +1152,9 @@ class OnshapeClient:
         depths = list(depth_bins.keys())
         if len(depths) < 2:
             return None
-        return max(depths) - min(depths)
+        # Onshape reports positions in meters as doubles, so a .25" plate comes back as
+        # 0.25000014". Round to 0.0001", far finer than any machine here holds.
+        return round(max(depths) - min(depths), 4)
 
     def detect_stock_thickness(self, document_id, workspace_id, element_id,
                                reference_normal, reference_origin,

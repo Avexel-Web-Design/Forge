@@ -702,7 +702,7 @@ class FRCPostProcessor:
             # the material thickness. This makes 2.5D authoritative from geometry, so the
             # wizard doesn't ask the user for thickness in 2.5D mode. Also refresh the
             # thickness-derived heights that __init__ computed from the (placeholder) arg.
-            max_depth = max((info['depth'] for info in self.layer_data.values()), default=0.0)
+            max_depth = round(max((info['depth'] for info in self.layer_data.values()), default=0.0), 4)
             if max_depth > 0:
                 self.material_thickness = max_depth
                 self.material_top = max_depth
