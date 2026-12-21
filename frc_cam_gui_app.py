@@ -1773,17 +1773,15 @@ def onshape_export_face():
     eid = _clean_onshape_id(data.get('elementId'))
     fid = data.get('faceId')
     bid = data.get('partId') or data.get('bodyId')
-    multilayer = str(data.get('multilayer', '')).lower() in ('true', '1', 'yes')
-    if multilayer:
-        return jsonify(error='Only flat face exports are enabled'), 400
+    # Flat or depth-layered is decided below from the part's own faces.
+    multilayer = False
     if mvid:
         wid = vid = None
     if not all([did, eid, fid]) or not (wid or vid or mvid):
         return jsonify({'error': 'Missing selection IDs (need document/workspace-or-version/element/face).'}), 400
 
     log(f"[EXPORT] face did={str(did)[:8]} eid={str(eid)[:8]} fid={fid} bid={bid} "
-        f"ctx={'w/'+wid[:8] if wid else ('v/'+vid[:8] if vid else 'm/'+mvid[:8])} "
-        f"mode={'2.5D' if multilayer else 'flat'}")
+        f"ctx={'w/'+wid[:8] if wid else ('v/'+vid[:8] if vid else 'm/'+mvid[:8])}")
     path = None
     keep_dxf = False  # set once the DXF is registered for debug download (see finally)
     try:
@@ -1825,7 +1823,22 @@ def onshape_export_face():
             log(f"[EXPORT] scoping to body {resolved_bid} that owns the selected face (client sent bid={bid})")
             bid = resolved_bid
 
+        # 2.5D whenever the part has faces at more than two heights parallel to the selected
+        # face (pockets, ledges or counterbores that stop short of the bottom). This reuses
+        # the face list already fetched, so the decision costs no API call. A through-cut
+        # plate stays a single flat export.
         detected_thickness = None
+        if reference_origin is not None:
+            try:
+                bins = client.find_parallel_faces_by_depth(
+                    did, wid, eid, face_normal, reference_origin, body_id=bid,
+                    cached_faces_data=faces, depth_tolerance=0.001,
+                    version_id=vid, microversion_id=mvid)
+                multilayer = len(bins) > 2
+                detected_thickness = client._thickness_from_depth_bins(bins)
+            except Exception as e:
+                log(f"[EXPORT] depth discovery failed, exporting flat: {e}")
+        log(f"[EXPORT] mode={'2.5D' if multilayer else 'flat'}")
         if multilayer:
             dxf_bytes, detected_thickness = build_multilayer_dxf(
                 client, did, wid, eid, fid, bid, face_normal, cached_faces_data=faces,
@@ -1834,17 +1847,6 @@ def onshape_export_face():
         else:
             dxf_bytes = client.export_face_to_dxf(did, wid, eid, fid, body_id=bid, face_normal=face_normal,
                                                   version_id=vid, microversion_id=mvid)
-            # Seed the (still-editable) 2D thickness field from the part's designed stock
-            # height, reusing the same parallel-face depth discovery 2.5D uses. Best-effort:
-            # on any failure detected_thickness stays None and the UI keeps its default.
-            if face_normal and reference_origin is not None:
-                try:
-                    detected_thickness = client.detect_stock_thickness(
-                        did, wid, eid, face_normal, reference_origin,
-                        body_id=bid, cached_faces_data=faces,
-                        version_id=vid, microversion_id=mvid)
-                except Exception as e:
-                    log(f"[EXPORT] 2D thickness discovery failed (non-fatal): {e}")
         session_manager.update_session_tokens(client, get_current_user_id())
         if not dxf_bytes:
             # NOT 502: Cloudflare replaces any origin 502/504 body with its own error
