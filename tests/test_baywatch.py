@@ -81,7 +81,7 @@ def test_team_machine_setup():
 
     assert [TOOLS[n]['flutes'] for n in (1, 2)] == [1, 1]
     assert MACHINE['machine']['home_corner'] == {'x': 'negative', 'y': 'positive'}
-    assert not MACHINE['tool_changer']['gsender_passthrough_verified']
+    assert MACHINE['tool_changer']['gsender_passthrough_verified']
     assert not _active_team_config().remove_tabs
     assert _active_team_config().park_position is None
 

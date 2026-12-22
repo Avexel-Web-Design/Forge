@@ -32,7 +32,9 @@ The gear opens Machine settings. Dashboard captains, coaches and mentors can sav
 CAM automatically chooses single-tool output when all assigned operations across
 the sheet use one bit. The program names the tool to load manually and omits M6.
 It still starts the spindle and moves the machine. Jobs using multiple tools
-require a commissioned changer. Leave the ATC verification box off until tested.
+emit M6 T before the first cut and at each change. The RapidChange ATC and
+gSender passthrough are verified. Make sure the controller's current tool
+matches the spindle before starting.
 
 In Settings, enter measured XY travel and usable Z above the wasteboard for
 each installed tool. A zero Z value limits downloads to simulation drafts. Recheck
@@ -44,7 +46,7 @@ and tool before marking it reviewed for testing. The initial values are the
 draft material presets. Positioning and approach feeds still use the machine
 profile. Changing team settings invalidates existing flat-sheet download links.
 
-Unverified tool changes, tool heights or material presets allow a simulation
+Unmeasured tool heights or unreviewed material presets allow a simulation
 draft download only. These files contain executable G-code. Do not run them.
 Send to CNC requires verification. Motion violations block both downloads and
 delivery. Pair and revoke the receiver under Machine settings.
@@ -58,9 +60,9 @@ job workflow only.
 
 ## Limits before machine use
 
-Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by hand. The router has no programmed end-of-job parking position. The spindle is 2.2 kW. Usable Z above the spoilboard is unknown. gSender tool changing has not been set up.
+Home is X−, Y+. Both Sienci endmills are single-flute. Students remove tabs by hand. The router has no programmed end-of-job parking position. The spindle is 2.2 kW. Usable Z above the spoilboard is unknown. The RapidChange ATC and gSender tool changing are verified. Feeds and speeds are untested.
 
-**Simulation only. Downloads contain executable motion, spindle and tool-change commands.** Have a mentor verify the actual spindle, bit models, individual feeds, drill RPM, tool table, macro, travel, clamps, Z clearance and homing. Check gSender's [tool-change passthrough](https://resources.sienci.com/view/gs-tool-changing/) and controller receipt under supervision. Require simulation, controlled air testing and material coupons before production.
+**Simulation only. Downloads contain executable motion, spindle and tool-change commands.** Have a mentor verify the actual spindle, bit models, individual feeds, drill RPM, travel, clamps, Z clearance and homing. Require simulation, controlled air testing and material coupons before production.
 
 G54 XY defaults to the lower-left of the stock. Set the controller’s work zero to match the selected point. Thickness and sheet dimensions share the same display units. Layout checks the part outlines against the sheet. The cutter extends outside those bounds. Allow extra stock, work offset and fixture clearance. Z zero is the spoilboard. The draft specifies 0.008 inch overcut. Parking and automatic tab removal are off. The firmware macro owns length compensation. No G43 or G49 is sent.
 

@@ -2469,7 +2469,6 @@
       const input = event.target;
       const tool = input.closest('.cut-tool');
       if (tool && input.type === 'number') tool.querySelector('[type=checkbox]').checked = false;
-      if (input.name.endsWith('_slot')) $('#machine-form').elements.atc_verified.checked = false;
     };
     $('#btn-back').addEventListener('click', function () {
       if (state.step === 'settings') {

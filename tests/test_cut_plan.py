@@ -228,19 +228,16 @@ def test_manual_cut_checks_and_rates(client):
     assert client.get('/download/'+result['filename']).status_code == 409
 
 
-def test_group_speeds_and_atc_gate(client):
+def test_group_speeds_with_tool_change(client):
     plan = {'h0':dict(operation='hole',tool='drill'), 'h2':dict(operation='pocket',tool='main')}
     update_settings(client, main_z=1, drill_z=1, plywood_main_reviewed=1, plywood_drill_reviewed=1,
                     plywood_main_spindle_speed=15555, plywood_main_feed_rate=47.5,
                     plywood_main_ramp_feed_rate=19.5, plywood_drill_spindle_speed=12345)
     result = submit(client,plan).json
-    assert not result['filename'] and 'Tool changes' in result['preflight']['blocked'][0]
+    assert result['filename'], result['preflight']
     main, drill = result['gcode'].split('M6 T3')
     assert 'S15555 M3' in main and 'F47.5' in main and 'F19.5' in main
     assert 'S12345 M3' in drill
-    update_settings(client,atc_verified=1)
-    result = submit(client,plan).json
-    assert result['filename'], result['preflight']
 
 
 def test_material_pass_depths(client):
@@ -270,7 +267,7 @@ def test_cutter_sweep_exceeds_bed(client):
 
 
 @pytest.mark.parametrize('key,value',[('plywood_drill_spindle_speed',0),('srpp_main_feed_rate',-2),
-    ('aluminum_6061_main_ramp_feed_rate',float('nan')),('main_z',6),('atc_verified',2)])
+    ('aluminum_6061_main_ramp_feed_rate',float('nan')),('main_z',6),('plywood_main_reviewed',2)])
 def test_reject_bad_cut_settings(key,value):
     with pytest.raises(ValueError):
         machine_settings.validate({**machine_settings.DEFAULTS,key:value})

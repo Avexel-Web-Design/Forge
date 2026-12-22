@@ -414,8 +414,6 @@ def preflight(pp, code, width, height):
     blocked = []
     pending = []
     single = len(tools) == 1
-    if not single and not settings['atc_verified']:
-        pending.append('Tool changes are unverified. Use one tool or commission the ATC in Settings.')
     ox, oy = pp.work_origin
     x = y = z = 0.
     xmin = ymin = zmin = zmax = 0.

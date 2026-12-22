@@ -2,7 +2,7 @@
 
 **Status — physical testing pending.** Use this checklist with a trained mentor at the AltMill MK2 4×4 (SLB-EXT, grblHAL, 2.2 kW spindle, gSender). Save a dated copy for each test. An unchecked item in sections 1–4 means stop before cutting. A passing software test or enabled Download button does not authorize machine use.
 
-**First test goal** — one shallow blind pocket in scrap plywood with the manually loaded .25″ single-flute endmill. No drilling, through cuts, released parts or tool changes. The RapidChange Solo can wait. Keep ATC verification off.
+**First test goal** — one shallow blind pocket in scrap plywood with the manually loaded .25″ single-flute endmill. No drilling, through cuts or released parts. The RapidChange ATC is verified, but a single-tool pocket isolates the feeds and speeds under test.
 
 ## 1. Confirm the machine and work area
 
@@ -59,5 +59,4 @@ A captain, mentor or coach opens **Settings** via the gear. Changes affect the e
 
 - [ ] Test contours, tabs, through depth, remaining stock and wasteboard penetration on scrap before cutting released parts. Validate spacing and tool order on multiple parts. Check every assigned hole because nearest-bit selection can change its diameter. Confirm center-cutting capability before straight plunges.
 - [ ] Qualify the .125″ mill, .201″ drill, polycarbonate, SRPP and 6061 aluminum individually with suitable workholding, chip control and tooling. A plywood test does not qualify other combinations.
-- [ ] Before multi-tool work, identify the exact [RapidChange Solo](https://rapidchangeatc.com/) kit and setter, obtain its AltMill-specific instructions and confirm installation, wiring, reach and calibration. Establish whether gSender or the controller owns the cycle. Verify tool-length measurement, operator exchange pauses, safe return, fault handling and offset restoration under supervision.
-- [ ] Check [gSender tool changing](https://resources.sienci.com/view/gs-tool-changing/). Its default Ignore setting skips M6. Verify the installed strategy handles Forge’s M6 T commands exactly once, including the first tool and repeated tools. Test the approved change cycle separately before checking the ATC box. Forge does not simulate macro travel. Then air-test a multi-tool coupon before cutting.
+- [ ] The RapidChange ATC and gSender passthrough are verified. Before each multi-tool job, confirm the controller’s current tool matches what is in the spindle (empty is T0). Forge does not simulate macro travel. Air-test a multi-tool coupon before cutting.

@@ -87,7 +87,7 @@ try {
     assert.ok(await page.isDisabled('#cnc-send'));
     assert.doesNotMatch(
       await page.innerText('#cut-checks'),
-      /usable Z|feeds and speeds|Tool changes are unverified/,
+      /usable Z|feeds and speeds/,
     );
     const pending = page.waitForEvent('download');
     await page.click('#btn-do');

@@ -20,7 +20,7 @@ SLOTS = ('detail_slot', 'main_slot', 'drill_slot')
 
 
 # Keep the original flat settings keys so existing team records can be upgraded.
-DEFAULTS.update(atc_verified=0, travel_x=49, travel_y=49)
+DEFAULTS.update(travel_x=49, travel_y=49)
 for tool in CUTTERS:
     DEFAULTS[tool + '_z'] = 0  # zero means unmeasured
 for material, preset in MACHINE['materials'].items():
@@ -39,7 +39,7 @@ def validate(values):
     if not isinstance(values, dict) or values.keys() != DEFAULTS.keys():
         raise ValueError('Supply every machine setting.')
     for key, value in values.items():
-        if key.endswith(('_reviewed', '_verified')):
+        if key.endswith('_reviewed'):
             if type(value) is not int or value not in (0, 1):
                 raise ValueError('Invalid verification flag.')
         elif key.endswith('_spindle_speed'):

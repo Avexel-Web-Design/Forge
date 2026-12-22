@@ -78,7 +78,7 @@ machines:
       # How tool changes are triggered in generated G-code
       trigger: "M6"                     # grblHAL TC macro invokes RapidChange cycle
 
-      gsender_passthrough_verified: false
+      gsender_passthrough_verified: true
       # Sienci single-flute cutters. Exact product IDs still unknown.
       tools:
         - number: 1
