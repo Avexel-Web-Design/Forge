@@ -35,7 +35,7 @@ def test_sheet(material):
     assert response.status_code == 200, response.json
     code = response.json['gcode']
     assert [line for line in code.splitlines() if line.startswith('M6')] == [
-        'M6 T2', 'M6 T1', 'M6 T3', 'M6 T2']
+        'M6 T3', 'M6 T2', 'M6 T1', 'M6 T2']
     assert not any(word in code for word in ['G53', 'G49', 'G83', 'TAB REMOVAL'])
     drilling = code.split('M6 T3')[1].split('M6 T2')[0]
     assert drilling.count('G1 Z-0.0080') == 2

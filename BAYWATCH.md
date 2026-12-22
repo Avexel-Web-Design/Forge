@@ -13,7 +13,7 @@ uv pip install -r requirements.txt pytest
 .venv/bin/gunicorn --bind 127.0.0.1:7790 frc_cam_gui_app:app
 ```
 
-Open http://127.0.0.1:7790/?local=1 and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. On Toolpaths, choose Auto assign for each copy. With the default tool numbers, check the preview for T2, T3 and T2 in order. The coupon’s .18-inch circle receives a .201-inch bore with these defaults. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
+Open http://127.0.0.1:7790/?local=1 and upload baywatch-coupon.dxf twice. Set thickness to 0.25 inches. Leave at least a cutter diameter between parts. On Toolpaths, choose Auto assign for each copy. With the default tool numbers, check the preview for T3 then T2. The coupon’s .18-inch circle receives a .201-inch bore with these defaults. Empty groups are skipped. The preview tracks cutter size but omits the macro and tool-change time.
 
 ## Layout
 

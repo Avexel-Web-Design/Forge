@@ -53,9 +53,9 @@ def test_feature_ids_and_z(client):
                           'outer': dict(operation='contour', depth=.2)}, rotation=180)
     assert res.status_code == 200, res.json
     code = res.json['gcode']
-    assert re.findall(r'^M6 T(\d+)', code, re.M) == ['2', '3', '2']
-    pocket, rest = code.split('M6 T3')
-    drill, contour = rest.split('M6 T2')
+    assert re.findall(r'^M6 T(\d+)', code, re.M) == ['3', '2']
+    drill, rest = code.split('M6 T2')
+    pocket, contour = rest.split('(===== PERIMETER', 1)
     assert 'G0 X7.0000 Y3.0000' in drill
     assert 'G0 X6.0000' not in drill
     assert lowest_z(drill) == .15
@@ -140,7 +140,7 @@ def test_different_tools_and_order(client):
                              'p2': dict(operation='hole'), 'p1': dict(operation='none'),
                              'outer': dict(operation='contour', tool='detail')})
     code = result.json['gcode']
-    assert re.findall(r'^M6 T(\d+)', code, re.M) == ['2', '3', '1']
+    assert re.findall(r'^M6 T(\d+)', code, re.M) == ['3', '2', '1']
     assert 'PERIMETER WITH TABS' in code.split('M6 T1')[1]
     assert 'G0 X6.5000 Y2.0000' in code
 
@@ -235,7 +235,7 @@ def test_group_speeds_with_tool_change(client):
                     plywood_main_ramp_feed_rate=19.5, plywood_drill_spindle_speed=12345)
     result = submit(client,plan).json
     assert result['filename'], result['preflight']
-    main, drill = result['gcode'].split('M6 T3')
+    drill, main = result['gcode'].split('M6 T2')
     assert 'S15555 M3' in main and 'F47.5' in main and 'F19.5' in main
     assert 'S12345 M3' in drill
 

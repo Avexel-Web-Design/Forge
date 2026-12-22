@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ezdxf
-from frc_cam_gui_app import app, normalize_material
+from frc_cam_gui_app import app, limiter, normalize_material
 
 
 class TestNormalizeMaterial(unittest.TestCase):
@@ -169,6 +169,7 @@ class TestSessionGate(unittest.TestCase):
 
     def setUp(self):
         app.config['TESTING'] = True
+        limiter.reset()
         self.client = app.test_client()
 
     def test_process_job_requires_session(self):
