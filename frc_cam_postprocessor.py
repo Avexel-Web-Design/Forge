@@ -9,6 +9,7 @@ Generates G-code from DXF files with predefined operations for:
 
 # Standard library
 import argparse
+import bisect
 import datetime
 import math
 import os
@@ -3925,14 +3926,9 @@ class FRCPostProcessor:
 
         if getattr(self, '_manual_tab_centers', None):
             # Placed by hand: keep each tab where it was put, at full width. The loop already
-            # starts in the widest gap, so only warn when the ramp-in still reaches a tab.
+            # starts in the widest gap, and a ramp that still reaches a tab lifts over it.
             half_w = (self.tab_width + self.tool_diameter) / 2
             centers = self._manual_tab_centers
-            if centers[0] - half_w < ramp_keepout:
-                self._add_warning(
-                    f"Manual tabs on a {contour_length:.2f}\" contour leave less than the "
-                    f"{ramp_keepout:.2f}\" ramp-in between them, so the ramp cuts into one "
-                    f"tab. Move the tabs further apart or use fewer.")
             gcode.append(f"(Tabs: {len(centers)} placed manually, each "
                          f"{self.tab_width:.4f}\" wide x {tab_z:.4f}\" tall)")
             return tab_z, [(c - half_w, c + half_w) for c in centers]
@@ -4068,19 +4064,73 @@ class FRCPostProcessor:
         # Calculate total contour length
         contour_length = sum(segment_lengths)
 
-        # Will store tab positions for final removal pass (only populated on final pass)
-        all_tab_positions = []
-
         # Calculate equal depth per pass for consistent tool loading
         depth_per_pass = total_cut_depth / num_passes
 
-        # Ramp-in geometry is now the SAME on every pass (each pass ramps from just above the
-        # previous pass's floor, not from the material top - see the pass loop), so the
-        # keep-out zone the tab layout has to dodge can be computed once, up front.
-        ramp_distance_uniform = ((depth_per_pass + self.ramp_start_clearance)
-                                 / math.tan(math.radians(self.ramp_angle)))
+        # Only the first pass descends through the clearance above the stock, so its ramp is the
+        # longest one and sets the keep-out zone for the shared tab layout. A ramp longer than
+        # the whole contour goes around more than once; there is then no ramp-free stretch to
+        # aim for, and the tabs are simply spaced evenly.
+        slope = math.tan(math.radians(self.ramp_angle))
+        longest_ramp = (depth_per_pass + self.ramp_start_clearance) / slope
+        tab_z, tab_zones = self._plan_tab_zones(
+            contour_length, longest_ramp if longest_ramp < contour_length else 0.0, gcode)
 
-        tab_z, tab_zones = self._plan_tab_zones(contour_length, ramp_distance_uniform, gcode)
+        # The path is addressed by distance along the loop from offset_points[0], wrapping
+        # around as often as needed. vertex_dists holds each vertex's distance.
+        vertex_dists = [0.0]
+        for length in segment_lengths[:-1]:
+            vertex_dists.append(vertex_dists[-1] + length)
+
+        def point_at(dist):
+            dist %= contour_length
+            i = bisect.bisect_right(vertex_dists, dist + 1e-7) - 1
+            p1, p2 = offset_points[i], offset_points[(i + 1) % len(offset_points)]
+            t = max(0.0, dist - vertex_dists[i]) / segment_lengths[i]
+            return p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])
+
+        current_z = None
+        tab_waypoints = {}  # tab_idx -> {distance into the tab: (x, y)}, from the final lap
+
+        def follow(start, end, start_z, end_z, record_tabs=False):
+            """Cut along the loop from distance start to end while Z goes linearly from
+            start_z to end_z, staying at or above tab_z inside every tab zone."""
+            nonlocal current_z
+            zones = [(a + lap * contour_length, b + lap * contour_length, idx)
+                     for lap in range(-1, int(end // contour_length) + 1)
+                     for idx, (a, b) in enumerate(tab_zones)
+                     if a + lap * contour_length < end and b + lap * contour_length > start]
+            stops = [d + lap * contour_length
+                     for lap in range(int(start // contour_length), int(end // contour_length) + 1)
+                     for d in vertex_dists]
+            stops += [d for a, b, _ in zones for d in (a, b)]
+            dist = start
+            for stop in sorted(d for d in stops if start < d < end) + [end]:
+                if stop - dist < 1e-6:
+                    continue
+                middle = (dist + stop) / 2
+                tab = next((zone for zone in zones if zone[0] < middle < zone[1]), None)
+                z1 = start_z + (end_z - start_z) * (dist - start) / (end - start)
+                z2 = start_z + (end_z - start_z) * (stop - start) / (end - start)
+                if tab:
+                    z1, z2 = max(z1, tab_z), max(z2, tab_z)
+                    if current_z < tab_z - 1e-9:
+                        gcode.append(f"G1 Z{tab_z:.4f} F{self.plunge_rate}  ; Tab {tab[2] + 1} start")
+                        current_z = tab_z
+                    if record_tabs:
+                        points = tab_waypoints.setdefault(tab[2], {})
+                        points[round(dist - tab[0], 6)] = point_at(dist)
+                        points[round(stop - tab[0], 6)] = point_at(stop)
+                elif current_z > z1 + 1e-9:
+                    gcode.append(f"G1 Z{z1:.4f} F{self.plunge_rate}  ; Tab end")
+                    current_z = z1
+                x, y = point_at(stop)
+                if abs(z2 - current_z) > 1e-9:
+                    gcode.append(f"G1 X{x:.4f} Y{y:.4f} Z{z2:.4f} F{self.ramp_feed_rate}  ; Ramp")
+                else:
+                    gcode.append(f"G1 X{x:.4f} Y{y:.4f} F{self.feed_rate}")
+                current_z = z2
+                dist = stop
 
         # Multi-pass cutting loop
         for pass_num in range(1, num_passes + 1):
@@ -4098,19 +4148,14 @@ class FRCPostProcessor:
                 gcode.append(f"")
                 gcode.append(f"(===== PASS {pass_num}/{num_passes} - cutting to {pass_cut_depth:.3f}\" =====)")
 
-            # Ramp from just above THIS pass's starting surface, not from the material
-            # top. On pass 2+ everything above the previous pass's floor is already gone, so
-            # a top-referenced ramp just descends through air - and that phantom descent used
-            # to dominate the tab keep-out zone (a 4 deg aluminum ramp measured from the
-            # surface is ~2.8" of contour on the last pass, vs ~1.1" from the real surface),
-            # which is what squeezed every tab into one stretch of a small pocket.
-            pass_start_surface = (self.material_top if pass_num == 1
-                                  else self.material_top - (pass_num - 1) * depth_per_pass)
-            ramp_start_height = pass_start_surface + self.ramp_start_clearance
+            # The first pass ramps in from just above the stock. Later passes carry on down from
+            # the floor of the pass before, without leaving the kerf.
+            ramp_start_height = (self.material_top + self.ramp_start_clearance if pass_num == 1
+                                 else self.material_top - (pass_num - 1) * depth_per_pass)
 
-            # Calculate ramp-in distance using material-specific ramp angle
-            ramp_depth = ramp_start_height - pass_cut_depth
-            ramp_distance = ramp_depth / math.tan(math.radians(self.ramp_angle))
+            # Calculate ramp-in distance using material-specific ramp angle. The lap cap only
+            # matters for loops far smaller than the tool.
+            ramp_distance = min((ramp_start_height - pass_cut_depth) / slope, 100 * contour_length)
             gcode.append(f"(Ramp-in: {ramp_distance:.4f}\" at {self.ramp_angle} deg)")
 
             # Lift over the tabs on EVERY pass that would otherwise cut below the tab's top
@@ -4124,221 +4169,30 @@ class FRCPostProcessor:
             elif is_final_pass and not self.tabs_enabled:
                 gcode.append(f"(Tabs disabled - perimeter will be cut through completely)")
 
-            # Move to start
-            start = offset_points[0]
-            gcode.append(f"G1 X{start[0]:.4f} Y{start[1]:.4f} F{self.traverse_rate}  ; Move to perimeter start")
-            gcode.extend(self._approach_ramp_start(ramp_start_height))
+            if pass_num == 1:
+                start = offset_points[0]
+                gcode.append(f"G1 X{start[0]:.4f} Y{start[1]:.4f} F{self.traverse_rate}  ; Move to perimeter start")
+                gcode.extend(self._approach_ramp_start(ramp_start_height))
+                current_z = ramp_start_height
 
-            # Ramp in along the perimeter path
-            # Calculate points along perimeter for ramping
-            ramp_points = []
-            current_ramp_dist = 0
-            current_z = ramp_start_height
-            ramp_end_segment = 0  # Track which segment the ramp ends on
-
-            for i in range(len(offset_points)):
-                p1 = offset_points[i]
-                p2 = offset_points[(i + 1) % len(offset_points)]
-                seg_len = segment_lengths[i]
-
-                if current_ramp_dist >= ramp_distance:
-                    break  # Ramp complete
-
-                if current_ramp_dist + seg_len <= ramp_distance:
-                    # Entire segment is part of ramp
-                    z_at_end = ramp_start_height - (current_ramp_dist + seg_len) / ramp_distance * ramp_depth
-                    ramp_points.append((p2[0], p2[1], z_at_end))
-                    current_ramp_dist += seg_len
-                    ramp_end_segment = i + 1  # Ramp ends at the end of this segment
-                else:
-                    # Partial segment - ramp ends partway through
-                    remaining_ramp = ramp_distance - current_ramp_dist
-                    t = remaining_ramp / seg_len
-                    final_x = p1[0] + t * (p2[0] - p1[0])
-                    final_y = p1[1] + t * (p2[1] - p1[1])
-                    ramp_points.append((final_x, final_y, pass_cut_depth))
-                    current_ramp_dist = ramp_distance
-                    ramp_end_segment = i  # Ramp ends partway through this segment
-                    break
-
-            # Execute ramp moves using ramp feed rate
-            for i, (x, y, z) in enumerate(ramp_points):
-                gcode.append(f"G1 X{x:.4f} Y{y:.4f} Z{z:.4f} F{self.ramp_feed_rate}  ; Ramp segment {i+1}")
-
-            # Ensure we're at full depth
-            if current_ramp_dist < ramp_distance:
-                # Calculate remaining depth to descend
-                if ramp_points:
-                    current_pos = ramp_points[-1]
-                    current_z = current_pos[2]
-                    remaining_depth = current_z - pass_cut_depth
-
-                    if remaining_depth > 0.001:  # Only if significant depth remains
-                        # Use small helical loop instead of straight plunge
-                        helix_radius = self.tool_radius * self.helix_radius_multiplier  # Helix radius from material preset
-                        helix_center_x = current_pos[0]
-                        helix_center_y = current_pos[1]
-
-                        # Calculate number of helical loops needed
-                        circumference = 2 * math.pi * helix_radius
-                        depth_per_loop = circumference * math.tan(math.radians(self.ramp_angle))
-                        num_loops = max(1, int(math.ceil(remaining_depth / depth_per_loop)))
-                        depth_per_loop_actual = remaining_depth / num_loops
-
-                        gcode.append(f"(Perimeter too short - using helical finish: {num_loops} loops at {self.ramp_angle} deg)")
-
-                        # Move to edge of helix radius
-                        start_x = helix_center_x + helix_radius
-                        start_y = helix_center_y
-                        gcode.append(f"G1 X{start_x:.4f} Y{start_y:.4f} F{self.feed_rate}  ; Move to helix start")
-
-                        # Perform helical loops
-                        for loop_num in range(num_loops):
-                            target_z = current_z - (loop_num + 1) * depth_per_loop_actual
-                            gcode.append(f"G3 X{start_x:.4f} Y{start_y:.4f} I{-helix_radius:.4f} J0 Z{target_z:.4f} F{self.ramp_feed_rate}  ; Helical loop {loop_num + 1}/{num_loops} CCW for climb milling")
-
-                        # Return to perimeter path
-                        gcode.append(f"G1 X{helix_center_x:.4f} Y{helix_center_y:.4f} F{self.feed_rate}  ; Return to perimeter")
-
+            follow(0.0, ramp_distance, ramp_start_height, pass_cut_depth)
             gcode.append("")
-
-            # Cut around perimeter with tabs (on final pass only), starting from where ramp ended
-            # Use segment-centric approach: check each segment against tab zones
-            current_distance = current_ramp_dist
-            current_z = pass_cut_depth  # Track current Z height to avoid unnecessary moves
-
-            # Store tab positions for the tab removal pass (only on final pass).
-            # A single tab can straddle multiple contour segments — common on
-            # curves, where circles are approximated as many short chords — so
-            # we keep an ordered waypoint list per tab. The removal pass plunges
-            # at the first waypoint and traces every piece in order; a tab that
-            # lives entirely on one segment ends up with two waypoints, same as
-            # the old straight-line behavior.
-            tab_waypoints_by_idx = {}  # tab_idx -> [(x, y), (x, y), ...]
-
-            # Create perimeter points list starting from where ramp ended
-            # Continue from ramp_end_segment to end, then wrap around to start
-            remaining_points = offset_points[ramp_end_segment:] + offset_points[:ramp_end_segment]
-            remaining_lengths = segment_lengths[ramp_end_segment:] + segment_lengths[:ramp_end_segment]
-
-            # Helper function to process a segment with tab checking
-            def process_segment(p1, p2, seg_start_dist, seg_length):
-                nonlocal current_z, tab_waypoints_by_idx
-
-                if seg_length == 0:
-                    return
-
-                seg_end_dist = seg_start_dist + seg_length
-
-                # Find all tab zones that intersect this segment (only if tabs enabled for this pass)
-                intersecting_tabs = []
-                if pass_has_tabs:
-                    for tab_idx, (tab_start, tab_end) in enumerate(tab_zones):
-                        # Check if tab zone overlaps with segment
-                        if tab_start < seg_end_dist and tab_end > seg_start_dist:
-                            # Clamp to segment boundaries
-                            overlap_start = max(tab_start, seg_start_dist)
-                            overlap_end = min(tab_end, seg_end_dist)
-                            intersecting_tabs.append((overlap_start, overlap_end, tab_idx))
-
-                if not intersecting_tabs:
-                    # No tabs in this segment - ensure we're at cut depth, then cut normally
-                    if current_z != pass_cut_depth:
-                        gcode.append(f"G1 Z{pass_cut_depth:.4f} F{self.plunge_rate}")
-                        current_z = pass_cut_depth
-                    gcode.append(f"G1 X{p2[0]:.4f} Y{p2[1]:.4f} F{self.feed_rate}")
-                    return
-
-                # Segment has tabs - split it into subsegments
-                # Sort intersecting tabs by start distance
-                intersecting_tabs.sort(key=lambda x: x[0])
-
-                # Build list of subsegments: [(start_dist, end_dist, is_tab), ...]
-                subsegments = []
-                current_pos = seg_start_dist
-
-                for overlap_start, overlap_end, tab_idx in intersecting_tabs:
-                    # Add pre-tab segment if there's a gap
-                    if current_pos < overlap_start:
-                        subsegments.append((current_pos, overlap_start, False, -1))
-
-                    # Add tab segment
-                    subsegments.append((overlap_start, overlap_end, True, tab_idx))
-                    current_pos = overlap_end
-
-                # Add post-tab segment if there's remaining length
-                if current_pos < seg_end_dist:
-                    subsegments.append((current_pos, seg_end_dist, False, -1))
-
-                # Process each subsegment
-                for sub_start, sub_end, is_tab, tab_idx in subsegments:
-                    # Calculate XY position at subsegment end
-                    t_end = (sub_end - seg_start_dist) / seg_length
-                    end_x = p1[0] + t_end * (p2[0] - p1[0])
-                    end_y = p1[1] + t_end * (p2[1] - p1[1])
-
-                    if is_tab:
-                        # Calculate XY position at subsegment start
-                        t_start = (sub_start - seg_start_dist) / seg_length
-                        start_x = p1[0] + t_start * (p2[0] - p1[0])
-                        start_y = p1[1] + t_start * (p2[1] - p1[1])
-
-                        # Record this sub-segment for the removal pass. Contiguous
-                        # pieces of the same tab share an endpoint geometrically,
-                        # so we only append the new endpoint on continuations.
-                        # Final pass only: earlier passes trace the same zones and would
-                        # otherwise duplicate every waypoint.
-                        if is_final_pass:
-                            if tab_idx not in tab_waypoints_by_idx:
-                                tab_waypoints_by_idx[tab_idx] = [(start_x, start_y), (end_x, end_y)]
-                            else:
-                                tab_waypoints_by_idx[tab_idx].append((end_x, end_y))
-
-                        # Move to tab start in XY
-                        gcode.append(f"G1 X{start_x:.4f} Y{start_y:.4f} F{self.feed_rate}")
-
-                        # Raise Z only if not already at tab height
-                        if current_z != tab_z:
-                            gcode.append(f"G1 Z{tab_z:.4f} F{self.plunge_rate}  ; Tab {tab_idx + 1} start")
-                            current_z = tab_z
-
-                        # Move across tab (at tab height)
-                        gcode.append(f"G1 X{end_x:.4f} Y{end_y:.4f} F{self.feed_rate}")
-                    else:
-                        # Lower Z only if not already at cut depth
-                        if current_z != pass_cut_depth:
-                            gcode.append(f"G1 Z{pass_cut_depth:.4f} F{self.plunge_rate}  ; Tab end")
-                            current_z = pass_cut_depth
-
-                        # Normal cutting move (at cut depth)
-                        gcode.append(f"G1 X{end_x:.4f} Y{end_y:.4f} F{self.feed_rate}")
-
-            # Process all segments from where ramp ended to closing
-            for i in range(len(remaining_points) - 1):
-                p1 = remaining_points[i]
-                p2 = remaining_points[i + 1]
-                seg_length = remaining_lengths[i]
-
-                process_segment(p1, p2, current_distance, seg_length)
-                current_distance += seg_length
-
-            # Close the perimeter by returning to where ramp ended
-            if ramp_points:
-                ramp_end_x, ramp_end_y, _ = ramp_points[-1]
-                last_point = remaining_points[-1]
-
-                # Calculate closing segment
-                closing_length = self._distance_2d((ramp_end_x, ramp_end_y), last_point)
-
-                # Process closing segment
-                process_segment(last_point, (ramp_end_x, ramp_end_y), current_distance, closing_length)
-
-            # Store tab positions from final pass for removal
             if is_final_pass:
-                all_tab_positions = sorted(tab_waypoints_by_idx.items(), key=lambda kv: kv[0])
+                # One full lap at depth, which also levels the slope the ramp left behind.
+                follow(ramp_distance, ramp_distance + contour_length,
+                       pass_cut_depth, pass_cut_depth, record_tabs=True)
+            else:
+                # Stop back at the start point. The next pass's ramp follows the slope this
+                # one leaves, one pass depth below it.
+                laps = math.ceil(ramp_distance / contour_length - 1e-9)
+                if laps * contour_length - ramp_distance > 1e-6:
+                    follow(ramp_distance, laps * contour_length, pass_cut_depth, pass_cut_depth)
 
-            # Retract
-            gcode.append(f"G0 Z{self.retract_height:.4f}  ; Retract")
+        # A tab can span several segments, so keep its points in cutting order.
+        all_tab_positions = [(idx, [points[d] for d in sorted(points)])
+                             for idx, points in sorted(tab_waypoints.items())]
+
+        gcode.append(f"G0 Z{self.retract_height:.4f}  ; Retract")
 
         # ===== TAB REMOVAL PASS =====
         # Remove tabs in star pattern to gradually release the part (only if tabs were created

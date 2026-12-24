@@ -201,12 +201,12 @@
                             </fieldset>
                             <fieldset disabled>
                                 <legend>Tool changer</legend>
-                                <p class="hint">Match tool numbers to the controller. Material limits still apply.</p>
-                                {% for key, name, maximum in [('detail', '.125″ detail endmill', 0.05), ('main', '.25″ main endmill', 0.1), ('drill', '.201″ drill', 0.05)] %}
+                                <p class="hint">Match tool numbers to the controller. The drill plunges in one go unless the hole is deeper than Max peck.</p>
+                                {% for key, name, maximum in [('detail', '.125″ detail endmill', 0.05), ('main', '.25″ main endmill', 0.1), ('drill', '.201″ drill', 1)] %}
                                 <div class="tool-settings">
                                     <strong>{{ name }}</strong>
                                     <label>Tool number<input name="{{ key }}_slot" type="number" min="1" max="99" step="1" required></label>
-                                    {% if key == 'drill' %}<label>Max peck (in)<input name="drill_step" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>{% endif %}
+                                    {% if key == 'drill' %}<label>Max peck (in)<input name="drill_peck" type="number" min="0.001" max="{{ maximum }}" step="0.0001" required></label>{% endif %}
                                 </div>
                                 {% endfor %}
                             </fieldset>

@@ -13,8 +13,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import ezdxf
-from shapely.geometry import Point, Polygon
-from shapely.ops import orient
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import orient, unary_union
 
 from frc_cam_postprocessor import FRCPostProcessor
 from config_validation import validate_and_sanitize_config
@@ -301,17 +301,97 @@ class TestTabPlacement(_TabCase):
                 self.assertEqual(p, withtabs[0])
 
 class TestRampNoLongerDescendsThroughAir(_TabCase):
-    def test_ramp_is_the_same_length_on_every_pass(self):
-        """Each pass ramps from just above the previous pass's floor. Ramping from the
-        material top made later passes descend through material that was already gone,
-        which also inflated the tab keep-out zone."""
+    def test_later_passes_ramp_only_through_material(self):
+        """The first pass descends through the clearance above the stock. Every later pass
+        starts on the previous pass's floor, so its ramp covers one pass depth and no more."""
         import tempfile
         with tempfile.TemporaryDirectory() as td:
-            _, _, gcode = self._run(td)
+            pp, _, gcode = self._run(td)
             body = self._pocket_block(gcode)
             ramps = [float(m) for m in re.findall(r'\(Ramp-in: ([\d.]+)"', body)]
-            self.assertGreater(len(ramps), 1)
-            self.assertAlmostEqual(max(ramps), min(ramps), places=4)
+            self.assertGreater(len(ramps), 2)
+            air = pp.ramp_start_clearance / math.tan(math.radians(pp.ramp_angle))
+            for ramp in ramps[1:]:
+                self.assertAlmostEqual(ramp, ramps[0] - air, places=3)
+
+
+class TestContourPath(unittest.TestCase):
+    """Replays contour G-code and checks what the cutter actually sweeps."""
+    WINDOW = [(0, 0), (1, 0), (1, 2), (0, 2)]
+    HOLE = list(Point(0, 0).buffer(.25, quad_segs=16).exterior.coords)[:-1]
+    L_SHAPE = [(0, 0), (3, 0), (3, 1), (1, 1), (1, 3), (0, 3)]
+
+    def _cut(self, shape, outside, ramp_angle, tabs=False, manual=None):
+        pp = FRCPostProcessor(material_thickness=.25, tool_diameter=.25, units='inch',
+                              config=_config(tab_height=.15, max_slotting_depth=.06, sacrifice=.008))
+        pp.apply_material_preset('aluminum')
+        pp.ramp_angle, pp.tabs_enabled = ramp_angle, tabs
+        if manual:
+            pp.manual_tabs = manual
+        lines = pp._generate_contour_gcode(shape, 'perimeter' if outside else 'pocket',
+                                           1 if outside else -1, outside, False)
+        x = y = z = None
+        moves = []
+        for line in lines:
+            if not re.match(r'G[0-3] ', line):
+                continue
+            self.assertRegex(line, r'^G[01] ', 'contours of straight segments need no arcs')
+            words = {k: float(v) for k, v in re.findall(r'([XYZ])(-?[\d.]+)', line.split(';')[0])}
+            nx, ny, nz = words.get('X', x), words.get('Y', y), words.get('Z', z)
+            if z is not None:
+                moves.append(((x, y, z), (nx, ny, nz)))
+            x, y, z = nx, ny, nz
+        return pp, lines, moves
+
+    def _cases(self):
+        for shape in (self.WINDOW, self.HOLE, self.L_SHAPE):
+            for outside in (False, True):
+                for angle in (4, 20):   # the hole is shorter than a 4 degree ramp
+                    yield shape, outside, angle
+
+    @staticmethod
+    def _swept(moves, below):
+        return unary_union([LineString([a[:2], b[:2]]) for a, b in moves
+                            if max(a[2], b[2]) <= below + 1e-6 and a[:2] != b[:2]])
+
+    def test_whole_wall_is_cut_to_depth_without_gouging(self):
+        for shape, outside, angle in self._cases():
+            with self.subTest(points=len(shape), outside=outside, angle=angle):
+                pp, _, moves = self._cut(shape, outside, angle)
+                wall = Polygon(shape).buffer(.125 if outside else -.125).exterior
+                self.assertLess(wall.difference(self._swept(moves, pp.cut_depth).buffer(.002)).length, .01)
+                for a, b in moves:
+                    if min(a[2], b[2]) < pp.material_top and a[:2] != b[:2]:
+                        self.assertLess(LineString([a[:2], b[:2]]).hausdorff_distance(
+                            wall.intersection(LineString([a[:2], b[:2]]).buffer(.002))), .005)
+
+    def test_tool_stays_down_and_never_backs_up_between_passes(self):
+        for shape, outside, angle in self._cases():
+            with self.subTest(points=len(shape), outside=outside, angle=angle):
+                pp, lines, moves = self._cut(shape, outside, angle)
+                self.assertEqual(sum('; Retract' in line for line in lines), 1)
+                low = [(a, b) for a, b in moves if max(a[2], b[2]) < pp.material_top]
+                self.assertTrue(all(b[2] <= a[2] + 1e-9 for a, b in low))
+                depth = (pp.material_top - pp.cut_depth) / 5
+                for (a, b), (_, c) in zip(low, low[1:]):
+                    self.assertLessEqual(a[2] - b[2], depth + 1e-3)
+                    u = (b[0] - a[0], b[1] - a[1])
+                    v = (c[0] - b[0], c[1] - b[1])
+                    if math.hypot(*u) > .01 and math.hypot(*v) > .01:
+                        cos = (u[0] * v[0] + u[1] * v[1]) / math.hypot(*u) / math.hypot(*v)
+                        self.assertGreater(cos, -.5, 'cutter reversed along the contour')
+
+    def test_tabs_keep_their_full_width_and_height(self):
+        for manual, count in ((None, 3), ([(.5, 0), (.5, 2)], 2),
+                              # Closer together than the ramp-in, which has to lift over them.
+                              ([(.5, 0), (1, 1), (.5, 2), (0, 1)], 4)):
+            with self.subTest(manual=manual):
+                pp, _, moves = self._cut(self.WINDOW, True, 4, tabs=True, manual=manual)
+                wall = Polygon(self.WINDOW).buffer(.125).exterior
+                low = unary_union([LineString([a[:2], b[:2]]) for a, b in moves
+                                   if min(a[2], b[2]) < .15 - 1e-6 and a[:2] != b[:2]])
+                self.assertAlmostEqual(wall.difference(low.buffer(.0005)).length,
+                                       count * (pp.tab_width + .25), delta=.01)
 
 
 if __name__ == '__main__':

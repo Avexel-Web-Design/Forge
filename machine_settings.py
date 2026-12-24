@@ -10,10 +10,12 @@ from baywatch import MACHINE, CUTTERS
 DEFAULTS = {
     'wasteboard': MACHINE['machining']['z_reference']['sacrifice_board_depth'],
     'detail_slot': 1, 'main_slot': 2, 'drill_slot': 3,
-    'drill_step': .05,
+    'drill_peck': 1,  # deeper than any flat stock, so holes drill in one plunge
 }
 # Former team-wide contour caps, now per material. Saved values still lower the new defaults.
 LEGACY_STEPS = {'detail': .05, 'main': .1}
+# Former peck limit. Its .05 ceiling was the default, so only a lower saved value was a choice.
+LEGACY_PECK = .05
 ENDMILL_SCALE = {'detail': CUTTERS['detail']['diameter'] / CUTTERS['main']['diameter'], 'main': 1}
 MAX_STEP = 1
 SLOTS = ('detail_slot', 'main_slot', 'drill_slot')
@@ -95,6 +97,9 @@ def upgrade(saved):
             for key in values:
                 if key.endswith(f'_{tool}_contour_step') or key.endswith(f'_{tool}_pocket_step'):
                     values[key] = min(values[key], old)
+    peck = saved.get('drill_step')
+    if type(peck) in (int, float) and peck < LEGACY_PECK:
+        values['drill_peck'] = peck
     values.update((k, v) for k, v in saved.items() if k in DEFAULTS)
     return values
 

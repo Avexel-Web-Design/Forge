@@ -215,12 +215,17 @@ def describe_features(pp, minx, miny):
         yield item
 
 
+PECK_CLEARANCE = .02
+
+
 def drill_hole(pp, point):
     x, y = point
     lines = [f'G0 Z{pp.retract_height:.4f}', f'G0 X{x:.4f} Y{y:.4f}']
     steps = ceil((pp.material_top - pp.cut_depth) / pp.peck_drill_depth)
     for i in range(1, steps + 1):
         z = max(pp.cut_depth, pp.material_top - i * pp.peck_drill_depth)
+        if i > 1:  # back down the open hole, stopping just above the last peck
+            lines.append(f'G0 Z{pp.material_top - (i - 1) * pp.peck_drill_depth + PECK_CLEARANCE:.4f}')
         lines.extend([f'G1 Z{z:.4f} F{pp.plunge_rate}', f'G0 Z{pp.retract_height:.4f}'])
     return lines
 
@@ -343,6 +348,9 @@ def phases(pp, plan=None):
             point = center(key, shape)
             if not hole and not Polygon(shape).contains(Point(point)):
                 raise ValueError('This region’s center falls outside its boundary. Choose another region.')
+            if tool == 'drill' and hasattr(pp, 'machine_settings'):
+                # The material peck depth is for plunging endmills. A drill clears its own chips.
+                cut.peck_drill_depth = settings['drill_peck']
             lines = drill_hole(cut, point)
         elif exterior and side == 'outside':
             cut.perimeter = shape

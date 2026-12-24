@@ -1185,7 +1185,7 @@ def process_job():
             pp.tool_order = order
             pp.sacrifice_board_depth = settings['wasteboard']
             pp.cut_depth = -pp.sacrifice_board_depth
-            pp.peck_drill_depth = min(pp.peck_drill_depth, settings['drill_step'])
+            pp.peck_drill_depth = min(pp.peck_drill_depth, settings['drill_peck'])
             pp.load_dxf(saved_paths[fidx])
             operations = part.get('operations')
             manual_tabs = isinstance(operations, dict) and any(

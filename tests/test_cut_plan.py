@@ -87,7 +87,7 @@ def test_reject_plan(client, plan):
 def test_shared_settings(client):
     record = client.get('/api/machine').json
     values = record['values']
-    values.update(wasteboard=.004, drill_slot=7, drill_step=.02)
+    values.update(wasteboard=.004, drill_slot=7, drill_peck=.02)
     assert client.put('/api/machine', json=record).status_code == 200
     assert client.put('/api/machine', json=record).status_code == 400
     assert app.test_client().get('/api/machine').json['values'] == values
@@ -249,6 +249,30 @@ def test_material_pass_depths(client):
     assert levels(code, 'pocket') == [5] and levels(code, 'perimeter') == [2]
     update_settings(client, plywood_main_pocket_step=1)
     assert levels(submit(client, plan).json['gcode'], 'pocket') == []
+
+
+def drill_moves(code):
+    return re.findall(r'^(G[01]) Z(-?[\d.]+)', code.split('G0 X1.0000 Y1.0000')[1].split('(=====')[0], re.M)
+
+
+@pytest.mark.parametrize('material', ['plywood', 'aluminum_6061'])
+def test_drill_goes_through_in_one_plunge_unless_pecking_is_set(client, material):
+    plan = dict.fromkeys(['h1', 'h2', 'p1', 'p2', 'outer'], {'operation': 'skip'})
+    plan['h0'] = dict(operation='hole', tool='drill')
+    job = dict(parts=[dict(file_index=0, operations=plan)], tool_diameter=.25, thickness=.25, material=material)
+
+    def code():
+        return client.post('/process-job', data={'job': json.dumps(job), 'file_0': coupon()}).json['gcode']
+    assert drill_moves(code()) == [('G1', '-0.0080'), ('G0', '0.7500')]
+    update_settings(client, drill_peck=.15)
+    # Pecks clear the hole, then rapid back to just above the last depth.
+    assert drill_moves(code()) == [('G1', '0.1000'), ('G0', '0.7500'), ('G0', '0.1200'),
+                                   ('G1', '-0.0080'), ('G0', '0.7500')]
+
+
+def test_only_a_lowered_peck_limit_carries_over():
+    assert machine_settings.upgrade({'drill_step': .05})['drill_peck'] == 1
+    assert machine_settings.upgrade({'drill_step': .02})['drill_peck'] == .02
 
 
 def test_team_wide_contour_cap_carries_into_materials():
