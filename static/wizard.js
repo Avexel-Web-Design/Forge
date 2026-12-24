@@ -926,6 +926,18 @@
       const [x, y] = worldToCanvas(bb.minX + candidate.x, bb.minY + candidate.y);
       ctx.save();
       ctx.strokeStyle = ctx.fillStyle = col.accent;
+      const cornerPart = candidate.anchor?.kind === 'corner' &&
+        state.parts.find(p => p.id === candidate.anchor.partId);
+      if (cornerPart) {
+        // The corner can sit in empty space, so show the outline it belongs to.
+        const box = footprint(cornerPart);
+        const [left, bottom] = worldToCanvas(box.minX, box.minY);
+        const [right, top] = worldToCanvas(box.maxX, box.maxY);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(left, top, right - left, bottom - top);
+        ctx.setLineDash([]);
+      }
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.stroke();
       const text = (candidate.label ? candidate.label + ' · ' : '') +
@@ -1077,6 +1089,11 @@
     }
   }
 
+  // Corners of a part's upright bounding box, which is redrawn upright as the part rotates.
+  function outlineCorners({w, h}) {
+    return [[0, 0], [w, 0], [w, h], [0, h]];
+  }
+
   // Resolve against the transformed geometry, including the bounding-box
   // normalization that changes when an asymmetric part is rotated.
   function resolveOrigin(bb) {
@@ -1091,6 +1108,8 @@
       point = [h.cx, h.cy];
     } else if (anchor.kind === 'center') {
       point = [shape.w / 2, shape.h / 2];
+    } else if (anchor.kind === 'corner') {
+      point = outlineCorners(shape)[anchor.index];
     } else {
       const ring = anchor.ring === 0 ? shape.pts : shape.inner[anchor.ring - 1];
       point = ring[anchor.index];
@@ -1112,8 +1131,9 @@
     function test(x, y, label, anchor = null) {
       const [px, py] = worldToCanvas(x, y);
       const distance = Math.hypot(px - c[0], py - c[1]);
-      // Prefer the part when it shares a point with the fitted stock.
-      if (distance < closest || (anchor && !result.anchor && distance === closest)) {
+      // Prefer the part when it shares a point with the fitted stock. The tolerance
+      // stops rounding from picking between points that coincide.
+      if (distance < closest - 1e-6 || (anchor && !result.anchor && distance < closest + 1e-6)) {
         closest = distance;
         result = {x: x - bb.minX, y: y - bb.minY, label, anchor};
       }
@@ -1138,6 +1158,10 @@
           test(x + (a[0] + b[0]) / 2, y + (a[1] + b[1]) / 2, 'Edge midpoint',
             {partId, kind: 'edge', ring, index});
         }
+      });
+      // Tested after the vertices so a real corner wins and keeps following rotation.
+      outlineCorners(shape).forEach((point, index) => {
+        test(x + point[0], y + point[1], 'Outline corner', {partId, kind: 'corner', index});
       });
     }
     return result;

@@ -5,7 +5,68 @@ import assert from 'node:assert/strict';
 
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
   args: ['--enable-unsafe-swiftshader']});
+// The origin snaps to a part's outline box corners even where the part has no vertex.
+async function checkOutlineSnap() {
+  const page = await browser.newPage({viewport: {width: 1366, height: 840}});
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await connectProjects(page, testStore());
+  await page.goto('http://127.0.0.1:7790/');
+  await page.click('#add-project');
+  await page.fill('#entry-name', 'Outline snap');
+  await page.click('#new-entry .primary');
+  await page.waitForSelector('#wizard:visible');
+  await page.route('**/part-outline', route => route.fulfill({
+    json: {success: true, name: 'diamond', width: 2, height: 2,
+      outline: [[1,0],[2,1],[1,2],[0,1]]}
+  }));
+  await page.setInputFiles('#f-dxf', 'baywatch-coupon.dxf');
+  await page.waitForSelector('#parts-list li');
+  await page.click('#btn-next');
+  await page.fill('#stock-width', '12');
+  await page.fill('#stock-height', '8');
+  await page.press('#stock-height', 'Enter');
+  await page.selectOption('#position-part', {index: 1});
+  await page.fill('#position-x', '5');
+  await page.fill('#position-y', '3');
+  await page.press('#position-y', 'Enter');
+  const rect = await page.locator('#layout-canvas').boundingBox();
+  const k = Math.min((rect.width - 2) / 12, (rect.height - 2) / 8) * .8;
+  const at = (x, y) => [rect.x + rect.width / 2 + (x - 6) * k, rect.y + rect.height / 2 - (y - 4) * k];
+  let from = [0, 0];
+  for (const corner of [[5, 3], [7, 3], [7, 5], [5, 5]]) {
+    await page.mouse.move(...at(...from));
+    await page.mouse.down();
+    const [x, y] = at(...corner);
+    await page.mouse.move(x + 4, y + 4, {steps: 5});
+    await page.mouse.up();
+    assert.equal(await page.inputValue('#origin-x'), String(corner[0]));
+    assert.equal(await page.inputValue('#origin-y'), String(corner[1]));
+    from = corner;
+  }
+  await page.mouse.click(rect.x + 5, rect.y + 5);  // empty space deselects the origin
+  await page.selectOption('#position-part', {index: 1});
+  await page.fill('#position-x', '4.5');
+  await page.press('#position-x', 'Enter');
+  assert.equal(await page.inputValue('#origin-x'), '4.5');
+  assert.equal(await page.inputValue('#origin-y'), '5');
+  // Turning the part 45 degrees shrinks its upright box. The origin stays on the same corner.
+  const [cx, cy] = at(5.5, 4);
+  const handle = k + 26;
+  await page.mouse.move(cx, cy - handle);
+  await page.mouse.down();
+  await page.mouse.move(cx + handle * Math.SQRT1_2, cy - handle * Math.SQRT1_2, {steps: 5});
+  await page.mouse.up();
+  assert.equal(await page.inputValue('#origin-x'), '4.792893');
+  assert.equal(await page.inputValue('#origin-y'), '4.707107');
+  assert.deepEqual(errors, []);
+  console.log('Passed outline snap');
+  await page.close();
+}
+
 try {
+  await checkOutlineSnap();
   for (const [width, height] of [[1366, 840], [390, 840], [844, 390]]) {
     const page = await browser.newPage({viewport: {width, height}});
     page.setDefaultTimeout(8000);
